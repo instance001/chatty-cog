@@ -16,17 +16,37 @@ use tao::{
     window::WindowBuilder,
 };
 use wry::{
-    WebViewBuilder,
+    WebContext, WebViewBuilder,
     http::{Request, Response, header::CONTENT_TYPE},
 };
 
 const MODULE_FILE_SCHEME: &str = "chattycogmodule";
 
-fn main() -> Result<()> {
+fn main() {
+    let module_dir = module_dir_from_args();
+    if let Err(error) = run() {
+        eprintln!("chattycog webview host failed: {error:#}");
+        if let Some(module_dir) = module_dir.as_deref() {
+            let status = ModuleBridgeStatus {
+                summary: format!("Hosted webview could not start: {error:#}"),
+                event_type: "host_error".to_string(),
+                tags: vec!["hosted-webview".to_string(), "error".to_string()],
+                ..Default::default()
+            };
+            if let Err(status_error) = write_bridge_status(module_dir, &status) {
+                eprintln!("chattycog webview host could not write bridge diagnostic: {status_error:#}");
+            }
+        }
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
     let args = parse_args()?;
     let init_script = build_init_script(args.module_dir.as_deref());
     let bridge_dir = args.module_dir.clone();
     let hosted_content = resolve_hosted_content(&args)?;
+    let mut web_context = WebContext::new(Some(webview_data_directory(args.module_dir.as_deref())?));
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
         .with_title(args.title.clone())
@@ -34,7 +54,11 @@ fn main() -> Result<()> {
         .build(&event_loop)
         .context("failed to create webview host window")?;
 
-    let mut builder = WebViewBuilder::new()
+    let mut builder = WebViewBuilder::new_with_web_context(&mut web_context)
+        // The host window is immediately embedded by Cog. Asking WebView2 to
+        // move focus while that transition is in progress can return
+        // E_INVALIDARG on Windows, even after the view itself was created.
+        .with_focused(false)
         .with_initialization_script(&init_script)
         .with_ipc_handler(move |req| {
             if let Some(module_dir) = bridge_dir.as_deref() {
@@ -98,6 +122,26 @@ fn main() -> Result<()> {
             *control_flow = ControlFlow::Exit;
         }
     });
+}
+
+fn webview_data_directory(module_dir: Option<&Path>) -> Result<PathBuf> {
+    let base = module_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(std::env::temp_dir);
+    let path = base.join("bridge").join("webview-data");
+    std::fs::create_dir_all(&path)
+        .with_context(|| format!("create WebView2 data directory {}", path.display()))?;
+    Ok(path)
+}
+
+fn module_dir_from_args() -> Option<PathBuf> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--module-dir" {
+            return args.next().map(PathBuf::from);
+        }
+    }
+    None
 }
 
 struct Args {

@@ -290,6 +290,27 @@ Why ChattyCog works this way:
 - it still gives CLI/headless tools a usable in-tab home
 - it keeps modules portable, so they can still run outside ChattyCog
 
+#### Connected module proposals and staging
+
+Some modern modules advertise a small, explicit operation contract in
+`operation_capabilities.json`. This is optional: older modules with only the
+original handshake and bridge still work normally.
+
+For a module that supports reviewable staging, the Chat tab can show a
+**Prepare inputs** panel after you connect to that module. Select the sandbox
+task that defines the work, use **Draft with Cog** or **Use manual fallback**
+to create module-native JSON, then review and edit it. Creating a proposal does
+not change the module.
+
+Approve the immutable snapshot before choosing **Stage in module**. Staging
+populates the module-owned queue or input fields only; it does not run
+generation, training, or other execution. The module validates the live
+revision and may reject stale or dirty replacements. Refresh the live queue or
+explicitly confirm replacement when that happens.
+
+Some modules expose only read-only status. ChattyCog can show that
+module-owned state, but it cannot infer commands or modify the module.
+
 Tip:
 - If a hosted module says the launch target is missing, use **Build UI** first or build the module once from its own folder.
 - If a hosted webview module fails on Windows, make sure Microsoft Edge WebView2 is available.

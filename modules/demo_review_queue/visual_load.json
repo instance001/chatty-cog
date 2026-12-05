@@ -1,0 +1,9 @@
+{
+  "kind": "webview",
+  "auto_launch": true,
+  "title": "Review Queue (Protocol Demo)",
+  "notes": "Standalone local review queue with module-owned staging validation.",
+  "build": { "program": "cargo", "args": ["build", "--offline"], "cwd": "." },
+  "serve": { "program": "target/debug/demo-review-queue.exe", "args": [], "cwd": "." },
+  "serve_wait_ms": 20000
+}

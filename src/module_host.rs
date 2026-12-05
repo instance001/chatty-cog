@@ -12,6 +12,13 @@ use serde::Deserialize;
 
 use crate::module_bridge::{bridge_env, clear_bridge_status};
 
+#[derive(Debug, Deserialize)]
+struct ModuleRuntimeEndpointRecord {
+    module_id: String,
+    hosted_base_url: String,
+    updated_at_unix_ms: u64,
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ModuleVisualLoad {
     #[serde(default)]
@@ -38,7 +45,7 @@ pub struct ModuleVisualLoad {
     pub notes: String,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HostRect {
     pub x: i32,
     pub y: i32,
@@ -55,6 +62,7 @@ pub struct ModuleHostState {
     support_children: Vec<Child>,
     launched_at: Option<Instant>,
     attached_hwnd: Option<isize>,
+    attached_target: Option<HostRect>,
     build_rx: Option<Receiver<String>>,
 }
 
@@ -69,6 +77,7 @@ impl Default for ModuleHostState {
             support_children: Vec::new(),
             launched_at: None,
             attached_hwnd: None,
+            attached_target: None,
             build_rx: None,
         }
     }
@@ -111,6 +120,23 @@ impl ModuleHostState {
         self.child.is_some() && self.attached_hwnd.is_none()
     }
 
+    /// Resolves an endpoint from a module-published, live loopback record.
+    /// A visible module tab is not an authority requirement: users can return to
+    /// Cog's chat while a module keeps its own service alive. The subsequent
+    /// staging request is the liveness and module-side validation check.
+    pub fn resolve_live_operation_endpoint(
+        module_dir: &Path,
+        spec: &ModuleVisualLoad,
+        module_id: &str,
+        endpoint_path: &str,
+    ) -> Result<String, String> {
+        if !spec.is_webview() {
+            return Err("Module operation endpoints require a hosted webview.".to_string());
+        }
+        let live_url = read_runtime_endpoint_base_url_for_module(module_dir, module_id)?;
+        resolve_loopback_operation_endpoint(&live_url, endpoint_path)
+    }
+
     pub fn start_build(
         &mut self,
         module_dir: &Path,
@@ -148,6 +174,7 @@ impl ModuleHostState {
         if let Err(err) = clear_bridge_status(module_dir) {
             self.status = format!("Bridge reset warning: {err}");
         }
+        clear_runtime_endpoint_record(module_dir);
 
         if spec.is_webview() {
             return self.launch_webview(module_dir, spec);
@@ -185,6 +212,7 @@ impl ModuleHostState {
         self.child = Some(child);
         self.launched_at = Some(Instant::now());
         self.attached_hwnd = None;
+        self.attached_target = None;
         self.launch_attempted = true;
         self.user_stopped = false;
         self.close_requested = false;
@@ -232,17 +260,29 @@ impl ModuleHostState {
             self.support_children.push(child);
         }
 
-        if spec.serve.is_some() {
+        let live_target_url = if spec.serve.is_some() {
+            let wait_ms = runtime_endpoint_wait_ms(spec.serve_wait_ms);
+            // A module may need to compile before it can publish its live endpoint.
+            // Do not abandon its advertised readiness window and fall back to a
+            // legacy static URL: the module may have selected another safe local
+            // port while starting.
+            wait_for_runtime_endpoint(module_dir, Duration::from_millis(wait_ms))
+        } else {
+            None
+        };
+        if live_target_url.is_none() && spec.serve.is_some() {
             let wait_ms = spec.serve_wait_ms.unwrap_or(20_000);
             if let Some(url) = spec.url.as_deref() {
                 wait_for_url_ready(url, Duration::from_millis(wait_ms));
             } else if wait_ms > 0 {
-                std::thread::sleep(Duration::from_millis(wait_ms));
+                std::thread::sleep(Duration::from_millis(wait_ms.min(1_200)));
             }
         }
 
-        let target_url =
-            resolve_webview_target(module_dir, spec.url.as_deref(), spec.file.as_deref())?;
+        let target_url = match live_target_url {
+            Some(url) => url,
+            None => resolve_webview_target(module_dir, spec.url.as_deref(), spec.file.as_deref())?,
+        };
         let title = spec
             .title
             .clone()
@@ -261,6 +301,7 @@ impl ModuleHostState {
         self.child = Some(child);
         self.launched_at = Some(Instant::now());
         self.attached_hwnd = None;
+        self.attached_target = None;
         self.launch_attempted = true;
         self.user_stopped = false;
         self.close_requested = false;
@@ -332,6 +373,7 @@ impl ModuleHostState {
             if let Some(hwnd) = self.attached_hwnd {
                 show_window_hidden(hwnd);
             }
+            self.attached_target = None;
             return needs_repaint;
         };
 
@@ -343,11 +385,16 @@ impl ModuleHostState {
         if self.attached_hwnd.is_none() {
             let hint = spec.window_hint();
             self.attached_hwnd = find_process_window(pid, hint.as_deref());
+            self.attached_target = None;
         }
 
         if let Some(hwnd) = self.attached_hwnd {
+            if self.attached_target == Some(target) {
+                return needs_repaint;
+            }
             match attach_window(hwnd, target) {
                 Ok(()) => {
+                    self.attached_target = Some(target);
                     self.status = if spec.is_webview() {
                         "Hosted webview live.".to_string()
                     } else {
@@ -355,6 +402,7 @@ impl ModuleHostState {
                     };
                 }
                 Err(err) => {
+                    self.attached_target = None;
                     self.status = format!("Host attach failed: {err}");
                 }
             }
@@ -403,6 +451,7 @@ impl ModuleHostState {
                 self.child = None;
                 self.stop_support_children();
                 self.attached_hwnd = None;
+                self.attached_target = None;
                 self.launched_at = None;
                 self.status = if self.close_requested {
                     "Module UI closed.".to_string()
@@ -417,6 +466,7 @@ impl ModuleHostState {
                 self.child = None;
                 self.stop_support_children();
                 self.attached_hwnd = None;
+                self.attached_target = None;
                 self.launched_at = None;
                 self.status = format!("Module UI status check failed: {err}");
             }
@@ -465,6 +515,84 @@ fn wait_for_url_ready(url: &str, timeout: Duration) {
     }
 }
 
+fn clear_runtime_endpoint_record(module_dir: &Path) {
+    let path = module_dir.join("bridge").join("runtime_endpoint.json");
+    let _ = std::fs::remove_file(path);
+}
+
+fn wait_for_runtime_endpoint(module_dir: &Path, timeout: Duration) -> Option<String> {
+    let started = Instant::now();
+    while started.elapsed() < timeout {
+        if let Ok(url) = read_runtime_endpoint_base_url(module_dir) {
+            return Some(url);
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    None
+}
+
+fn runtime_endpoint_wait_ms(advertised_wait_ms: Option<u64>) -> u64 {
+    advertised_wait_ms.unwrap_or(20_000)
+}
+
+fn read_runtime_endpoint_base_url(module_dir: &Path) -> Result<String, String> {
+    let path = module_dir.join("bridge").join("runtime_endpoint.json");
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("Read module runtime endpoint failed: {error}"))?;
+    let record: ModuleRuntimeEndpointRecord = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Parse module runtime endpoint failed: {error}"))?;
+    if record.module_id.trim().is_empty() || record.updated_at_unix_ms == 0 {
+        return Err("Hosted module runtime endpoint record is incomplete.".to_string());
+    }
+    let parsed = url::Url::parse(record.hosted_base_url.trim())
+        .map_err(|error| format!("Invalid hosted module runtime URL: {error}"))?;
+    if parsed.scheme() != "http"
+        || parsed.host_str() != Some("127.0.0.1")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err("Hosted module runtime endpoint must be loopback http://127.0.0.1.".to_string());
+    }
+    Ok(parsed.origin().ascii_serialization())
+}
+
+fn read_runtime_endpoint_base_url_for_module(
+    module_dir: &Path,
+    expected_module_id: &str,
+) -> Result<String, String> {
+    let path = module_dir.join("bridge").join("runtime_endpoint.json");
+    let bytes = std::fs::read(&path)
+        .map_err(|error| format!("Read module runtime endpoint failed: {error}"))?;
+    let record: ModuleRuntimeEndpointRecord = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Parse module runtime endpoint failed: {error}"))?;
+    if record.module_id != expected_module_id {
+        return Err("Hosted module runtime endpoint belongs to another module.".to_string());
+    }
+    read_runtime_endpoint_base_url(module_dir)
+}
+
+fn resolve_loopback_operation_endpoint(live_url: &str, endpoint_path: &str) -> Result<String, String> {
+    let live_url = url::Url::parse(live_url.trim())
+        .map_err(|error| format!("Invalid hosted module URL: {error}"))?;
+    if live_url.scheme() != "http" || live_url.host_str() != Some("127.0.0.1") {
+        return Err("Hosted module URL must use loopback http://127.0.0.1.".to_string());
+    }
+    if live_url.query().is_some() || live_url.fragment().is_some() {
+        return Err("Hosted module URL cannot contain a query or fragment.".to_string());
+    }
+    let endpoint_path = endpoint_path.trim();
+    if !endpoint_path.starts_with('/')
+        || endpoint_path.starts_with("//")
+        || endpoint_path.contains('?')
+        || endpoint_path.contains('#')
+        || endpoint_path.split('/').any(|part| part == "..")
+    {
+        return Err("Operation endpoint path is not a safe absolute relative path.".to_string());
+    }
+    let origin = live_url.origin().ascii_serialization();
+    Ok(format!("{origin}{endpoint_path}"))
+}
+
 #[cfg(target_os = "windows")]
 fn find_process_window(pid: u32, title_hint: Option<&str>) -> Option<isize> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
@@ -491,7 +619,7 @@ fn find_process_window(pid: u32, title_hint: Option<&str>) -> Option<isize> {
         if unsafe { IsWindowVisible(hwnd) } == 0 {
             return 1;
         }
-        if unsafe { GetWindow(hwnd, GW_OWNER) } != std::ptr::null_mut() {
+        if !unsafe { GetWindow(hwnd, GW_OWNER) }.is_null() {
             return 1;
         }
 
@@ -622,10 +750,74 @@ fn find_chattycog_window() -> Option<isize> {
         .chain(std::iter::once(0))
         .collect();
     let hwnd: HWND = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
-    (hwnd != std::ptr::null_mut()).then_some(hwnd as isize)
+    (!hwnd.is_null()).then_some(hwnd as isize)
 }
 
 #[cfg(not(target_os = "windows"))]
 fn find_chattycog_window() -> Option<isize> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{
+        read_runtime_endpoint_base_url, read_runtime_endpoint_base_url_for_module,
+        resolve_loopback_operation_endpoint, runtime_endpoint_wait_ms,
+    };
+
+    #[test]
+    fn honors_the_module_advertised_endpoint_readiness_window() {
+        assert_eq!(runtime_endpoint_wait_ms(Some(20_000)), 20_000);
+        assert_eq!(runtime_endpoint_wait_ms(None), 20_000);
+    }
+
+    #[test]
+    fn resolves_only_a_relative_path_against_live_loopback_origin() {
+        assert_eq!(
+            resolve_loopback_operation_endpoint("http://127.0.0.1:8942/dashboard", "/api/staged-jobs")
+                .unwrap(),
+            "http://127.0.0.1:8942/api/staged-jobs"
+        );
+    }
+
+    #[test]
+    fn rejects_non_loopback_hosts_and_unsafe_paths() {
+        assert!(resolve_loopback_operation_endpoint("http://localhost:8942", "/api").is_err());
+        assert!(resolve_loopback_operation_endpoint("http://127.0.0.1:8942", "../api").is_err());
+        assert!(resolve_loopback_operation_endpoint("http://127.0.0.1:8942", "/api?x=1").is_err());
+    }
+
+    #[test]
+    fn reads_dedicated_runtime_endpoint_record_instead_of_bridge_telemetry() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let module_dir = std::env::temp_dir().join(format!("chattycog-runtime-endpoint-{unique}"));
+        let bridge_dir = module_dir.join("bridge");
+        std::fs::create_dir_all(&bridge_dir).unwrap();
+        std::fs::write(
+            bridge_dir.join("runtime_endpoint.json"),
+            r#"{"module_id":"demo_module","hosted_base_url":"http://127.0.0.1:7880","updated_at_unix_ms":1}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            bridge_dir.join("status.json"),
+            r#"{"module_id":"demo_module","payload":{"hosted_base_url":"http://127.0.0.1:9999"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            read_runtime_endpoint_base_url(&module_dir).unwrap(),
+            "http://127.0.0.1:7880"
+        );
+        assert_eq!(
+            read_runtime_endpoint_base_url_for_module(&module_dir, "demo_module").unwrap(),
+            "http://127.0.0.1:7880"
+        );
+        assert!(read_runtime_endpoint_base_url_for_module(&module_dir, "other_module").is_err());
+        std::fs::remove_dir_all(module_dir).unwrap();
+    }
 }

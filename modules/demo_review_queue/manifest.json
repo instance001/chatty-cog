@@ -1,0 +1,7 @@
+{
+  "module_id": "demo_review_queue",
+  "display_name": "Review Queue (Protocol Demo)",
+  "icon": "checklist",
+  "description": "Standalone non-media module proving review-only, module-owned queue staging.",
+  "ai_enabled": false
+}

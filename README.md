@@ -259,5 +259,7 @@ What it does is give them a shared working surface, a shared handoff language, a
 - Architecture notes: `docs/ARCHITECTURE.md`
 - Chat UI smoke checklist: `docs/CHAT_UI_SMOKE_CHECKLIST.md`
 - Modules / plug-in system: `docs/MODULES.md`
+- Module operation and observation contract: `docs/MODULE_OPERATION_CAPABILITIES.md`
+- Module packaging and release guide: `docs/MODULE_PACKAGING_GUIDE.md`
 - Demo modules onboarding: `docs/DEMO_MODULES.md`
 - Changelog: `docs/CHANGELOG.md`

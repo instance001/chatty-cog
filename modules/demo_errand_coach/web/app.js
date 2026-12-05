@@ -64,12 +64,29 @@ function updateBridgeStatus({ errands, checklist, budget, snapshot }) {
     `Time budget is ${budget || "not set"} minutes.`,
     `Next handoff focus: ${fields.checklist_output.value.trim() ? "polish the checklist order" : "draft the first checklist pass"}.`
   ].join(" ");
+  const observedAt = Date.now();
+  const nextFocus = fields.checklist_output.value.trim()
+    ? "polish the checklist order"
+    : "draft the first checklist pass";
   window.chattyCogBridge.updateStatus({
     module_id: "demo_errand_coach",
     event_type: "suspend_rundown",
     summary,
     snapshot,
-    tags: ["errands", "planning", "webview"]
+    tags: ["errands", "planning", "webview"],
+    observation: {
+      observation_version: "1.0",
+      module_id: "demo_errand_coach",
+      availability: "ready",
+      observed_at_unix_ms: observedAt,
+      operation_states: [{ operation_id: "status", state: "reported" }],
+      state: {
+        errand_count: errands.length,
+        checklist_count: checklist.length,
+        time_budget_minutes: budget ? Number(budget) : null,
+        next_focus: nextFocus
+      }
+    }
   });
 }
 

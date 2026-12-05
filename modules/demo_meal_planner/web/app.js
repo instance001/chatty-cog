@@ -105,12 +105,29 @@ function updateBridgeStatus({ busyDays, completion, limit, snapshot }) {
     `${busyDays.length} busy day(s) are tracked.`,
     `Next handoff focus: ${fields.meal_plan_draft.value.trim() ? "finalize the meal plan draft" : "draft the meal plan"}.`
   ].join(" ");
+  const nextFocus = fields.meal_plan_draft.value.trim()
+    ? "finalize the meal plan draft"
+    : "draft the meal plan";
   window.chattyCogBridge.updateStatus({
     module_id: "demo_meal_planner",
     event_type: "suspend_rundown",
     summary,
     snapshot,
-    tags: ["meal_planner", "planning", "webview"]
+    tags: ["meal_planner", "planning", "webview"],
+    observation: {
+      observation_version: "1.0",
+      module_id: "demo_meal_planner",
+      availability: "ready",
+      observed_at_unix_ms: Date.now(),
+      operation_states: [{ operation_id: "status", state: "reported" }],
+      state: {
+        completion_percent: completion,
+        busy_day_count: busyDays.length,
+        budget_level: fields.budget_level.value.trim() || null,
+        weeknight_cooking_limit_minutes: limit ? Number(limit) : null,
+        next_focus: nextFocus
+      }
+    }
   });
 }
 

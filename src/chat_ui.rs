@@ -260,16 +260,22 @@ pub(super) fn render_chat_ecg_window(ui: &mut egui::Ui, app: &ChattyCogApp) {
 }
 
 pub(super) fn chat_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut ChattyCogApp) {
+    let mut send_now = false;
     egui::TopBottomPanel::top("chat_status").show_inside(ui, |ui| {
         render_chat_status_panel(ui, app);
     });
 
-    let mut send_now = false;
+    if app.module_stage_draft_request_pending {
+        app.module_stage_draft_request_pending = false;
+        send_now = true;
+    }
     egui::TopBottomPanel::bottom("chat_input").show_inside(ui, |ui| {
         render_chat_input_panel(ui, app, &mut send_now);
     });
 
     egui::CentralPanel::default().show_inside(ui, |ui| render_chat_columns(ui, app));
+
+    render_module_stage_window(ctx, app);
 
     app.scroll_to_bottom = false;
 
@@ -304,6 +310,7 @@ fn render_chat_status_panel(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
     if app.sandbox_dir.is_some() {
         render_sandbox_quick_access(ui, app);
     }
+    render_connected_module_controls(ui, app);
     if !app.sandbox_task_nudge.trim().is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.small(format!("Task hint: {}", app.sandbox_task_nudge));
@@ -317,6 +324,320 @@ fn render_chat_status_panel(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             ui.small(format!("Sandbox: {}", app.sandbox_action_status));
         });
     }
+}
+
+fn render_connected_module_controls(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
+    let modules = app.module_registry.modules.clone();
+    ui.horizontal_wrapped(|ui| {
+        ui.small("Connect to module:");
+        let selected_text = modules
+            .iter()
+            .find(|module| module.module_id == app.module_connect_selection)
+            .map(|module| module.display_name.clone())
+            .unwrap_or_else(|| "Select discovered module…".to_string());
+        egui::ComboBox::from_id_salt("chat_connect_module")
+            .selected_text(selected_text)
+            .show_ui(ui, |ui| {
+                for module in &modules {
+                    let hosted = if module.visual_load.is_some() {
+                        "hosted workspace"
+                    } else {
+                        "workspace"
+                    };
+                    ui.selectable_value(
+                        &mut app.module_connect_selection,
+                        module.module_id.clone(),
+                        format!(
+                            "{} — {hosted}; {}",
+                            module.display_name,
+                            module.compatibility_status().selector_note()
+                        ),
+                    );
+                }
+            });
+        let selection = app.module_connect_selection.clone();
+        if ui
+            .add_enabled(
+                !selection.trim().is_empty(),
+                egui::Button::new("Connect"),
+            )
+            .on_hover_text("Open the module workspace and add bounded reference context to chat. This does not stage inputs or run the module.")
+            .clicked()
+        {
+            app.connect_to_module(&selection);
+        }
+    });
+    if !app.module_registry.discovery_errors.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(
+                egui::Color32::from_rgb(190, 125, 45),
+                format!(
+                    "{} module{} need attention; valid modules remain available.",
+                    app.module_registry.discovery_errors.len(),
+                    if app.module_registry.discovery_errors.len() == 1 { "" } else { "s" }
+                ),
+            );
+            for error in &app.module_registry.discovery_errors {
+                ui.small(error);
+            }
+        });
+    }
+
+    let Some(module_id) = app.connected_module_id.clone() else {
+        return;
+    };
+    let Some(module) = modules.iter().find(|module| module.module_id == module_id) else {
+        return;
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.small(format!("Connected: {}", module.display_name));
+        ui.small(module.compatibility_status().selector_note());
+        if ui.button("Inspect module").clicked() {
+            app.focus_connected_module();
+        }
+        if ui.button("Inspect & Learn").clicked() {
+            app.inspect_connected_module_next();
+        }
+        if module.operation_capabilities.is_none()
+            && ui
+                .button("Draft handshake plug…")
+                .on_hover_text("Create a Cog-owned review proposal from inspected manifest and HANDSHAKE.md evidence. It does not modify the module or declare capabilities.")
+                .clicked()
+        {
+            app.draft_connected_module_handshake_plug();
+        }
+        if ui.button("Disconnect").clicked() {
+            app.disconnect_module();
+        }
+        let staging = module
+            .operation_capabilities
+            .as_ref()
+            .is_some_and(|capabilities| {
+                capabilities.operations.iter().any(|operation| {
+                    operation
+                        .supported_actions
+                        .contains(&chattycog_gui::module_operations::ModuleOperationAction::Stage)
+                })
+            });
+        ui.small(if staging {
+            "Module-side staging is declared. Reviewable staging remains separate from execution."
+        } else {
+            "Local preparation only. Module-side staging is not declared."
+        });
+        if let Some(observation) = app.module_state_notes.get(&module_id) {
+            ui.small(format!("Live state: {observation}"));
+        }
+    });
+    if module
+        .operation_capabilities
+        .as_ref()
+        .is_some_and(|capabilities| {
+            capabilities.operations.iter().any(|operation| {
+                operation
+                    .supported_actions
+                    .contains(&chattycog_gui::module_operations::ModuleOperationAction::Stage)
+            })
+        })
+    {
+        if ui.button("Prepare inputs…").clicked() {
+            app.module_stage_panel_open = true;
+            match app.refresh_module_stage_live_queue() {
+                Ok(Some(queue)) => {
+                    app.module_stage_status = format!(
+                        "Live module queue read: revision {}, {} item(s), {}.",
+                        queue.revision,
+                        queue.item_count,
+                        if queue.dirty { "has saved module-side edits" } else { "clean" },
+                    );
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    app.module_stage_status = format!(
+                        "Could not read live module queue yet: {error}. You can still prepare inputs; staging will retry live verification."
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn render_module_stage_window(ctx: &egui::Context, app: &mut ChattyCogApp) {
+    if !app.module_stage_panel_open {
+        return;
+    }
+    let Some(module_id) = app.connected_module_id.clone() else {
+        app.module_stage_panel_open = false;
+        return;
+    };
+    let Some(module_name) = app
+        .module_registry
+        .modules
+        .iter()
+        .find(|module| module.module_id == module_id)
+        .map(|module| module.display_name.clone())
+    else {
+        app.module_stage_panel_open = false;
+        return;
+    };
+
+    let mut open = app.module_stage_panel_open;
+    egui::Window::new(format!("Prepare {module_name} inputs"))
+        .id(egui::Id::new("module_stage_preparation_window"))
+        .open(&mut open)
+        .resizable(true)
+        .default_width(640.0)
+        .default_height(460.0)
+        .show(ctx, |ui| {
+            render_module_stage_controls(ui, app, &module_name)
+        });
+    app.module_stage_panel_open = open;
+}
+
+fn render_module_stage_controls(ui: &mut egui::Ui, app: &mut ChattyCogApp, module_name: &str) {
+    ui.group(|ui| {
+        ui.label(format!("Prepare inputs for {module_name}"));
+        ui.small("Start with a sandbox task file. Cog drafts reviewable inputs; the module validates and owns its queue. Nothing here runs Generate.");
+        let sandbox_files = app
+            .sandbox_dir
+            .as_deref()
+            .map(list_sandbox_files)
+            .unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Sandbox task:");
+            let selected_label = if app.module_stage_source_path.trim().is_empty() {
+                "Select sandbox task…".to_string()
+            } else {
+                app.module_stage_source_path.clone()
+            };
+            egui::ComboBox::from_id_salt("module_stage_sandbox_source_picker")
+                .selected_text(selected_label)
+                .width(260.0)
+                .show_ui(ui, |ui| {
+                    for path in &sandbox_files {
+                        if let Some(dir) = app.sandbox_dir.as_deref()
+                            && let Ok(rel) = path.strip_prefix(dir)
+                        {
+                            let rel = rel.to_string_lossy().replace('\\', "/");
+                            ui.selectable_value(
+                                &mut app.module_stage_source_path,
+                                rel.clone(),
+                                rel,
+                            );
+                        }
+                    }
+                });
+            if ui
+                .add_enabled(
+                    !app.module_stage_source_path.trim().is_empty() && !app.is_generating,
+                    egui::Button::new("Draft with Cog"),
+                )
+                .on_hover_text("Attach the selected sandbox task to a local Cog turn and draft inputs for review. This does not stage or execute anything.")
+                .clicked()
+            {
+                app.request_module_stage_draft_from_sandbox();
+            }
+            if ui
+                .add_enabled(
+                    !app.module_stage_source_path.trim().is_empty(),
+                    egui::Button::new("Use manual fallback"),
+                )
+                .on_hover_text("Seed an editable review template without asking Cog to interpret the task. You still create a proposal, approve its immutable snapshot, and explicitly stage it.")
+                .clicked()
+            {
+                app.seed_manual_module_stage_review();
+            }
+        });
+        ui.small("Cog's draft appears below for review. If a local model cannot produce a usable draft, use Manual fallback and write the reviewed payload yourself before preparing the durable proposal.");
+        ui.label("Reviewed job payloads (JSON array):");
+        let reviewed_jobs_response = ui.add(
+            egui::TextEdit::multiline(&mut app.module_stage_jobs_json)
+                .desired_rows(5)
+                .hint_text("[ { ...module-specific reviewed job payload... } ]"),
+        );
+        if reviewed_jobs_response.changed() {
+            app.module_stage_proposal = None;
+            app.module_stage_snapshot = None;
+            app.module_stage_approval = None;
+            app.module_stage_status = "Reviewed payload changed. Create a fresh proposal before approval or staging.".to_string();
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Create review proposal").clicked() {
+                app.prepare_module_stage_review();
+            }
+            if ui
+                .add_enabled(
+                    app.module_stage_proposal.is_some(),
+                    egui::Button::new("Approve snapshot"),
+                )
+                .clicked()
+            {
+                app.approve_module_stage_review();
+            }
+            if let Some(queue) = app.module_stage_live_queue.clone() {
+                ui.label(format!(
+                    "Live queue: revision {} · {} item(s) · {}",
+                    queue.revision,
+                    queue.item_count,
+                    if queue.dirty { "edited" } else { "clean" },
+                ));
+                if queue.dirty {
+                    ui.checkbox(
+                        &mut app.module_stage_confirm_dirty_replace,
+                        "Replace dirty queue",
+                    )
+                    .on_hover_text("The module has saved user edits. Replacement requires this explicit confirmation.");
+                } else {
+                    app.module_stage_confirm_dirty_replace = false;
+                }
+            } else {
+                ui.label("Queue revision:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.module_stage_expected_revision)
+                        .desired_width(44.0),
+                );
+                ui.checkbox(
+                    &mut app.module_stage_confirm_dirty_replace,
+                    "Replace dirty queue",
+                )
+                .on_hover_text("Required only when the module reports saved user edits in its staged queue.");
+            }
+            if ui.button("Refresh live queue").clicked() {
+                match app.refresh_module_stage_live_queue() {
+                    Ok(Some(queue)) => app.module_stage_status = format!(
+                        "Live module queue read: revision {}, {} item(s), {}.",
+                        queue.revision,
+                        queue.item_count,
+                        if queue.dirty { "has saved module-side edits" } else { "clean" },
+                    ),
+                    Ok(None) => app.module_stage_status = "This module does not publish optional reviewable-queue state; use its declared staging instructions.".to_string(),
+                    Err(error) => app.module_stage_status = format!("Could not refresh live module queue: {error}"),
+                }
+            }
+            if ui
+                .add_enabled(
+                    app.module_stage_snapshot.is_some() && app.module_stage_approval.is_some(),
+                    egui::Button::new("Stage in module"),
+                )
+                .on_hover_text("Explicitly submits the approved snapshot for module-side validation and staging. It cannot execute generation.")
+                .clicked()
+            {
+                app.submit_approved_module_stage();
+            }
+        });
+        if let Some(proposal) = &app.module_stage_proposal {
+            ui.small(format!(
+                "Proposal {}: {} prepared job(s).",
+                proposal.proposal_id,
+                proposal.items.len()
+            ));
+        }
+        if let Some(snapshot) = &app.module_stage_snapshot {
+            ui.small(format!("Approved snapshot: {}", snapshot.snapshot_id));
+        }
+        if !app.module_stage_status.trim().is_empty() {
+            ui.add(egui::Label::new(format!("Stage: {}", app.module_stage_status)).wrap());
+        }
+    });
 }
 
 fn render_chat_model_controls(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
@@ -1116,7 +1437,14 @@ fn render_composer_row(ui: &mut egui::Ui, app: &mut ChattyCogApp, send_now: &mut
 }
 
 fn render_chat_columns(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
-    let panel_height = ui.available_height().max(320.0);
+    let panel_height = ui.available_height().max(0.0);
+    // The connected-module preparation panel can legitimately be tall. Keep
+    // the transcript usable instead of forcing three minimum-height columns
+    // into the remaining space and letting them collide with the composer.
+    if panel_height < 440.0 {
+        render_chat_transcript(ui, app, panel_height.max(150.0));
+        return;
+    }
     let gap = 10.0;
     let total_width = ui.available_width();
     let min_side_width = 200.0;

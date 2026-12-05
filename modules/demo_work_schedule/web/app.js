@@ -1056,6 +1056,9 @@ function restoreState() {
 
 function updateBridgeStatus({ projectCount, timelineLines, filled, snapshot }) {
   const completion = Math.round((filled / fieldIds.length) * 100);
+  const nextFocus = fields.draft_schedule_notes.value.trim()
+    ? "refine the draft schedule"
+    : "draft the schedule timeline";
   const summary = [
     `Work Schedule is ${completion}% filled out.`,
     `${projectCount} project(s) and ${timelineLines.length} schedule line(s) are currently tracked.`,
@@ -1083,6 +1086,22 @@ function updateBridgeStatus({ projectCount, timelineLines, filled, snapshot }) {
             participantCount: latestRoomState.participant_count || latestRoomState.participants?.length || 0
           }
         : null
+    },
+    observation: {
+      observation_version: "1.0",
+      module_id: MODULE_ID,
+      availability: "ready",
+      observed_at_unix_ms: Date.now(),
+      operation_states: [{ operation_id: "status", state: "reported" }],
+      state: {
+        completion_percent: completion,
+        project_count: projectCount,
+        schedule_line_count: timelineLines.length,
+        timezone: fields.timezone.value.trim() || null,
+        work_window: fields.work_window.value.trim() || null,
+        room_session_active: !!latestRoomState?.session_active,
+        next_focus: nextFocus
+      }
     }
   });
 }

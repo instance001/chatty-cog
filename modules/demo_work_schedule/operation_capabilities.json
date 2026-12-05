@@ -1,0 +1,29 @@
+{
+  "contract_version": "1.0",
+  "module_id": "demo_work_schedule",
+  "documentation_path": "HANDSHAKE.md",
+  "interface": {
+    "kind": "hosted_bridge",
+    "endpoint_path": "status"
+  },
+  "observation": {
+    "kind": "hosted_bridge",
+    "endpoint_path": "status",
+    "min_poll_interval_ms": 1500
+  },
+  "operations": [
+    {
+      "operation_id": "status",
+      "display_name": "Read work-schedule status",
+      "description": "Reports the module's current schedule-planning state through its existing hosted bridge. This operation is read-only.",
+      "supported_actions": ["status"],
+      "outputs": [
+        {
+          "name": "state",
+          "value_type": "object",
+          "description": "Current planning completion, project and schedule counts, optional constraints, room session state, and next suggested focus."
+        }
+      ]
+    }
+  ]
+}

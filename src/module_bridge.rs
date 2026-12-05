@@ -36,6 +36,10 @@ pub struct ModuleBridgeStatus {
     pub tags: Vec<String>,
     #[serde(default)]
     pub payload: serde_json::Value,
+    /// Optional standard `ModuleObservation` envelope published by a hosted
+    /// module through the existing bridge status channel.
+    #[serde(default)]
+    pub observation: Option<serde_json::Value>,
     #[serde(default)]
     pub updated_at_unix_ms: u64,
 }

@@ -1,4 +1,5 @@
 /target/
+/MECHANISM_AUDIT.md
 **/target/
 
 # Common local heavyweight model/runtime/archive artifacts should never be committed.
@@ -54,6 +55,27 @@
 /modules/*/bridge/shared_room_events.json
 /modules/*/bridge/outgoing_room_events.json
 /modules/*/bridge/incoming_assets/
+
+# The protocol demo persists its own live queue here. It is intentionally
+# module-owned runtime state, never a release fixture.
+/modules/demo_review_queue/runtime/review_queue.json
+
+# The portable Windows folder is both a distributable and a writable app root.
+# Keep its shipped runtime DLLs under version control while excluding folders
+# generated beside the launcher by a local run.
+/release/windows/Chatty_Sandbox/
+/release/windows/config/
+/release/windows/logs/
+/release/windows/memory/
+/release/windows/models/
+/release/windows/modules/
+/release/windows/network_inbox/
+/release/windows/network_recovery/
+/release/windows/network_trust_exports/
+/release/windows/network_trust_imports/
+/release/windows/runtime/*
+!/release/windows/runtime/windows/
+!/release/windows/runtime/windows/*.dll
 
 # OS/editor noise.
 .DS_Store

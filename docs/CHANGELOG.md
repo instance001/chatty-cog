@@ -6,6 +6,13 @@ This project is pre-release and changes may be breaking.
 
 ## Unreleased
 
+- Module protocol and release hardening:
+  - optional versioned `operation_capabilities.json` discovery alongside the established handshake, with legacy modules kept compatible
+  - explicit review proposal, immutable approval, and module-owned staging lifecycle; staging is not execution
+  - read-only module observation through the existing hosted bridge rather than a parallel communication path
+  - Review Queue protocol demo plus clearer connected-module and sandbox-task controls
+  - portable Windows package now includes the required llama CPU/Vulkan runtime DLLs and excludes generated portable data
+
 - Chat UI refresh:
   - three-column chat layout (`Hot Memory` / transcript / `Luke Warm`)
   - anchored side panels plus transcript-width clamping so long messages and thinking traces wrap inward instead of slowly widening the chat workspace

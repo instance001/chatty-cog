@@ -52,6 +52,15 @@ In practice, ChattyCog now treats "model selection" as a shared routing problem 
     - which hosted asset lanes can accept a given incoming artifact
   - intended future insertion point for execution policy, capability gating, and host-led routing decisions
 
+### Module operation and observation contract
+
+- `src/module_operations.rs`, `src/module_operation_staging.rs`, and `src/module_observation.rs`
+  - discover optional `operation_capabilities.json` beside the established module handshake; legacy modules continue to use the original contract
+  - keep proposal construction, immutable approval snapshots, and module-side staging distinct from execution
+  - resolve `local_http` paths only against the verified live hosted endpoint; declarations never contain ports, credentials, or development paths
+  - observe `hosted_bridge` status through the existing bridge channel rather than introducing a parallel communications path
+  - preserve the boundary: Cog discovers, interprets, documents, and coordinates; modules validate, own their state, and execute only their declared functions; the human approves consequential work
+
 ### Cloud / hybrid routing
 
 - `src/cloud_ai/mod.rs`

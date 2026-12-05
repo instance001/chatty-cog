@@ -39,6 +39,7 @@ chatty-cog/
       manifest.json
       visual_load.json      (optional; advertises a standalone UI ChattyCog can host)
       network_capabilities.json (optional; declares intentional LAN-sharing support)
+      operation_capabilities.json (optional; declares local module operations)
       bridge/status.json    (optional runtime file; module-reported handoff status)
       bridge/incoming_assets/ (optional runtime lane; approved module files/payloads land here)
       bridge/log_sources.json (optional; declares module-local logs for debrief context)
@@ -74,6 +75,7 @@ Optional fields (supported today):
 - `default_model` (string): a GGUF filename (from `models/`) to preselect for the module AI runner.
 - `visual_load` (object): optional inline visual-hosting block. In practice, a separate `visual_load.json` companion file is cleaner.
 - `network_capabilities` (object): optional inline declaration of which network-sharing lanes the module intentionally supports. In practice, a separate `network_capabilities.json` companion file is cleaner.
+- `operation_capabilities` (object): optional inline declaration of local module operations. In practice, a separate `operation_capabilities.json` companion file is cleaner and more portable.
 
 Notes:
 - `module_id` and `display_name` must be non-empty or the module is ignored.
@@ -85,8 +87,11 @@ Discovery scans only:
 - `modules/*/manifest.json`
 - `modules/*/visual_load.json` (optional companion file)
 - `modules/*/network_capabilities.json` (optional companion file)
+- `modules/*/operation_capabilities.json` (optional companion file)
 
 It does not recurse deeper than one folder level.
+
+`operation_capabilities.json` uses a versioned, declarative contract for discovery and validation only. It does not grant authority or cause a module to run work. See `docs/MODULE_OPERATION_CAPABILITIES.md`.
 
 If a manifest fails to parse, the module is skipped.
 

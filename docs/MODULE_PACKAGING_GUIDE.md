@@ -23,6 +23,7 @@ Then add the ChattyCog plug files as a thin compatibility layer:
 - `manifest.json`
 - `visual_load.json` (if needed)
 - `HANDSHAKE.md`
+- `operation_capabilities.json` when the module advertises operations or a standard observation
 - optional `bridge/` support
 
 If removing those plug files would break the module itself, the module is too tightly coupled.
@@ -38,6 +39,7 @@ your_module/
   manifest.json
   visual_load.json          (optional)
   HANDSHAKE.md
+  operation_capabilities.json (optional)
   USER_MANUAL.md            (recommended)
   README.md                 (recommended)
   bridge/
@@ -61,6 +63,7 @@ Usually include:
 - required assets
 - `manifest.json`
 - `HANDSHAKE.md`
+- `operation_capabilities.json` when the module advertises operations or a standard observation
 - `visual_load.json` if the module has a hosted UI path
 - `README.md` or `USER_MANUAL.md`
 - any small sample data the module needs to demonstrate itself
@@ -207,6 +210,7 @@ Before shipping:
 - hosted UI still works
 - standalone launch still works
 - `HANDSHAKE.md` matches the real module behavior
+- `operation_capabilities.json`, if present, matches the real operations and never overclaims host authority
 - `README.md` or `USER_MANUAL.md` explains install and use
 - no personal data or secrets are left in the folder
 - no giant build or output folders are accidentally bundled
