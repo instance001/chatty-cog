@@ -3,6 +3,8 @@
 //! A valid request is still not authority to execute. It can only be sent after a
 //! user selects an explicit Stage action and the accepting module validates it.
 
+use std::time::Duration;
+
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +14,9 @@ use crate::{
 };
 
 pub const MODULE_STAGE_REQUEST_VERSION_V1: &str = "1.0";
+/// A module is independently owned code.  A stalled loopback service must not
+/// leave Cog's review UI waiting forever for a staging receipt.
+const MODULE_STAGE_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModuleStageSubmission {
@@ -110,7 +115,11 @@ pub fn submit_stage_request(
     if endpoint.query().is_some() || endpoint.fragment().is_some() {
         bail!("resolved module stage endpoint cannot contain a query or fragment");
     }
-    let response = match ureq::post(endpoint.as_str())
+    let agent = ureq::AgentBuilder::new()
+        .timeout(MODULE_STAGE_TRANSPORT_TIMEOUT)
+        .build();
+    let response = match agent
+        .post(endpoint.as_str())
         .set("Content-Type", "application/json")
         .send_json(serde_json::to_value(submission)?)
     {

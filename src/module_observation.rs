@@ -3,8 +3,14 @@
 //! Observation reports what a module says is currently true. It does not
 //! mutate the module, grant execution authority, or replace its own state.
 
+use std::time::Duration;
+
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
+
+/// Observation is advisory.  A module that fails to answer must not freeze
+/// discovery, staging read-back, or the surrounding Cog UI.
+const MODULE_OBSERVATION_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModuleObservation {
@@ -55,7 +61,11 @@ pub fn query_module_observation(endpoint: &str, expected_module_id: &str) -> Res
     if endpoint.query().is_some() || endpoint.fragment().is_some() {
         bail!("resolved module observation endpoint cannot contain a query or fragment");
     }
-    let observation = ureq::get(endpoint.as_str())
+    let agent = ureq::AgentBuilder::new()
+        .timeout(MODULE_OBSERVATION_TRANSPORT_TIMEOUT)
+        .build();
+    let observation = agent
+        .get(endpoint.as_str())
         .call()
         .map_err(|error| anyhow::anyhow!("module observation request failed: {error}"))?
         .into_json::<ModuleObservation>()
