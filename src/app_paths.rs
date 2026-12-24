@@ -12,6 +12,9 @@ const APP_DIRS: &[&str] = &[
     "memory",
     "logs",
     "config",
+    "browser",
+    "browser/bridge",
+    "downloads",
     "Chatty_Sandbox",
     "Chatty_Sandbox/scratchpad",
     "network_inbox",
@@ -36,6 +39,11 @@ pub fn find_modules_dir() -> Option<PathBuf> {
     ensure_app_dirs().ok().map(|root| root.join("modules"))
 }
 
+/// Portable fallback for browser downloads, alongside the other app data.
+pub fn find_or_create_downloads_dir() -> Option<PathBuf> {
+    ensure_app_dirs().ok().map(|root| root.join("downloads"))
+}
+
 pub fn find_runtime_windows_dir() -> Result<PathBuf> {
     let root = ensure_app_dirs()?;
     let path = root.join("runtime").join("windows");
@@ -58,6 +66,18 @@ pub fn find_sandbox_dir() -> Option<PathBuf> {
 
 pub fn find_or_create_sandbox_dir() -> Option<PathBuf> {
     find_sandbox_dir()
+}
+
+/// ChattyCog's first-class browser keeps its WebView2 profile separate from
+/// module bridge data and from the user's system browser profile.
+pub fn find_or_create_browser_dir() -> Option<PathBuf> {
+    ensure_app_dirs().ok().map(|root| {
+        let browser = root.join("browser");
+        // A small local marker lets the generic hosted-webview helper expose
+        // browser-only page-state reporting without changing module bridges.
+        let _ = std::fs::write(browser.join(".chattycog-browser"), b"browser workspace\n");
+        browser
+    })
 }
 
 pub fn app_base_dir() -> Result<PathBuf> {

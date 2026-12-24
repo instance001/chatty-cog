@@ -1,6 +1,7 @@
 use std::net::TcpStream;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
@@ -64,6 +65,8 @@ pub struct ModuleHostState {
     attached_hwnd: Option<isize>,
     attached_target: Option<HostRect>,
     build_rx: Option<Receiver<String>>,
+    browser_events_rx: Option<Receiver<String>>,
+    browser_navigation_rx: Option<Receiver<String>>,
 }
 
 impl Default for ModuleHostState {
@@ -79,6 +82,8 @@ impl Default for ModuleHostState {
             attached_hwnd: None,
             attached_target: None,
             build_rx: None,
+            browser_events_rx: None,
+            browser_navigation_rx: None,
         }
     }
 }
@@ -110,6 +115,43 @@ impl ModuleVisualLoad {
 }
 
 impl ModuleHostState {
+    /// Process IDs retained by this host, used only to capture handles for
+    /// bounded application shutdown. Do not include system-launched apps.
+    pub fn owned_process_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.child.iter().chain(self.support_children.iter()).map(Child::id)
+    }
+
+    pub fn take_browser_policy_event(&mut self) -> Option<String> {
+        self.browser_events_rx.as_ref()?.try_recv().ok()
+    }
+    pub fn take_browser_navigation_event(&mut self) -> Option<String> {
+        self.browser_navigation_rx.as_ref()?.try_recv().ok()
+    }
+    /// Sends an explicitly ephemeral, newline-delimited message to a live
+    /// hosted webview. Unlike the normal browser command bridge, this never
+    /// touches a workspace file. Callers must ensure the payload is neither
+    /// logged nor retained after the receiving host has consumed it.
+    pub fn send_ephemeral_webview_message(&mut self, message: &[u8]) -> Result<(), String> {
+        self.poll_background();
+        self.poll_process_exit();
+        if message.is_empty() || message.len() > 64 * 1024 {
+            return Err("Ephemeral webview message has an invalid size.".to_string());
+        }
+        let child = self
+            .child
+            .as_mut()
+            .ok_or_else(|| "Hosted webview is not running.".to_string())?;
+        let stdin = child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "Hosted webview does not accept ephemeral input.".to_string())?;
+        stdin
+            .write_all(message)
+            .and_then(|_| stdin.write_all(b"\n"))
+            .and_then(|_| stdin.flush())
+            .map_err(|_| "Could not deliver ephemeral input to the hosted webview.".to_string())
+    }
+
     pub fn is_running(&mut self) -> bool {
         self.poll_background();
         self.poll_process_exit();
@@ -293,10 +335,41 @@ impl ModuleHostState {
         command.arg("--title").arg(&title);
         command.arg("--url").arg(&target_url);
         command.arg("--module-dir").arg(module_dir);
+        // A host must never outlive the Cog shell that owns it. This watchdog
+        // complements the shell's explicit on-exit child cleanup.
+        command.arg("--parent-pid").arg(std::process::id().to_string());
+        // Browser-only protected input is delivered through this pipe, never
+        // through the file-backed module bridge.
+        command.stdin(Stdio::piped());
+        let browser_surface = module_dir.join(".chattycog-browser").is_file();
+        if browser_surface { command.stdout(Stdio::piped()); }
 
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|err| format!("Failed to launch webview host {}: {err}", helper.display()))?;
+
+        self.browser_events_rx = child.stdout.take().map(|stdout| {
+            let (tx, rx) = crossbeam_channel::bounded(32);
+            let (navigation_tx, navigation_rx) = crossbeam_channel::bounded(1);
+            let navigation_replace_rx = navigation_rx.clone();
+            self.browser_navigation_rx = Some(navigation_rx);
+            std::thread::spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break; };
+                    if line.len() <= 16384 {
+                        if matches!(line.as_str(), "{\"event\":\"navigation_started\"}" | "{\"event\":\"navigation_succeeded\"}" | "{\"event\":\"navigation_failed\"}") {
+                            if let Err(crossbeam_channel::TrySendError::Full(line)) = navigation_tx.try_send(line) {
+                                let _ = navigation_replace_rx.try_recv();
+                                let _ = navigation_tx.try_send(line);
+                            }
+                        } else {
+                            let _ = tx.try_send(line);
+                        }
+                    }
+                }
+            });
+            rx
+        });
 
         self.child = Some(child);
         self.launched_at = Some(Instant::now());
@@ -334,6 +407,7 @@ impl ModuleHostState {
 
     pub fn force_stop(&mut self) {
         if let Some(mut child) = self.child.take() {
+            terminate_owned_process_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -343,6 +417,16 @@ impl ModuleHostState {
         self.close_requested = false;
         self.user_stopped = true;
         self.status = "Module UI stopped.".to_string();
+    }
+
+    /// Stop a hosted surface and allow its normal auto-launch path to create a
+    /// fresh process on the next sync. The permanent Browser workspace uses
+    /// this while the generic helper still accepts its destination at launch.
+    pub fn prepare_relaunch(&mut self) {
+        self.force_stop();
+        self.user_stopped = false;
+        self.launch_attempted = false;
+        self.status = "Reloading hosted surface...".to_string();
     }
 
     pub fn sync(
@@ -475,11 +559,29 @@ impl ModuleHostState {
 
     fn stop_support_children(&mut self) {
         for mut child in self.support_children.drain(..) {
+            terminate_owned_process_tree(child.id());
             let _ = child.kill();
             let _ = child.wait();
         }
     }
 }
+
+/// Stops only a process launched and retained by this host, plus descendants it
+/// created. On Windows a WebView host can own renderer subprocesses; killing
+/// just the helper leaves those descendants to be cleaned up later and can
+/// retain executable handles after the shell window has gone away.
+#[cfg(windows)]
+fn terminate_owned_process_tree(pid: u32) {
+    let _ = Command::new("taskkill.exe")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(not(windows))]
+fn terminate_owned_process_tree(_pid: u32) {}
 
 const WEBVIEW_HOST_CONFIG: WebviewHostConfig<'static> = WebviewHostConfig {
     windows_binary_name: "chattycog_webview_host.exe",

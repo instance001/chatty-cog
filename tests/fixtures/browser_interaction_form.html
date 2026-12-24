@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ChattyCog browser interaction fixture</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; line-height: 1.4; }
+    fieldset { margin: 1rem 0; padding: 1rem; }
+    label { display: block; margin: .65rem 0; }
+    .notice { padding: .75rem; background: #eef6ff; }
+    output { display: block; margin-top: 1rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Browser interaction fixture</h1>
+  <p class="notice">Local, non-submitting fixture for validating ChattyCog's staged form-completion flow.</p>
+  <p id="surface-status" class="notice">Fixture form surface: original.</p>
+  <p><a href="/fixture-download.txt">Download local test file</a></p>
+  <p><a href="mailto:fixture@example.test">Test external email protocol</a></p>
+  <p><button type="button" id="delay-fixture-ack">Delay next fixture acknowledgement for interruption test</button></p>
+
+  <form id="fixture-form" aria-label="Fixture application">
+    <fieldset>
+      <legend>Contact details</legend>
+      <label id="email-label">Email address (required)
+        <input type="email" name="email" required autocomplete="off" placeholder="name@example.test">
+      </label>
+      <label>Display name (fixture)
+        <input type="text" name="display-name" autocomplete="off" placeholder="Example name">
+      </label>
+      <label>Fixture password (direct operation only)
+        <input type="password" name="fixture-password" autocomplete="off">
+      </label>
+      <label>Preferred contact method (required)
+        <select name="contact-method" required>
+          <option value="">Choose an option</option>
+          <option value="email">Email</option>
+          <option value="phone">Phone</option>
+          <option value="post">Post</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Eligibility</legend>
+      <label><input type="checkbox" name="adult"> I confirm I am over 18</label>
+      <label><input type="checkbox" name="updates"> Send occasional updates</label>
+      <label><input type="checkbox" name="locked-preference" disabled> Locked preference (disabled fixture control)</label>
+      <label><input type="radio" name="availability" value="full"> Full time</label>
+      <label><input type="radio" name="availability" value="part"> Part time</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Documents</legend>
+      <label>Attach supporting document
+        <input type="file" name="supporting-document" accept=".pdf,.doc,.docx">
+      </label>
+    </fieldset>
+
+    <button type="button" id="change-surface">Change contact form wording (fixture)</button>
+    <button type="submit">Submit application</button>
+  </form>
+  <output id="receipt" aria-live="polite"></output>
+  <output id="protected-echo" aria-live="polite"></output>
+
+  <script>
+    document.querySelector('#delay-fixture-ack').addEventListener('click', () => {
+      document.documentElement.dataset.chattycogFixtureDelayAck = 'yes';
+      document.querySelector('#delay-fixture-ack').textContent = 'Fixture acknowledgement delay armed';
+    });
+    // A deliberate no-network submit target: the fixture records that the
+    // human used the live control without sending data anywhere.
+    document.querySelector('#fixture-form').addEventListener('submit', event => {
+      event.preventDefault();
+      document.querySelector('#receipt').textContent = 'Submit was pressed locally; no data was sent.';
+    });
+    // Deliberately echo text into a separate page element. This models the
+    // confirmation panels and validation messages that make element-only
+    // redaction unsafe; ChattyCog must withhold page-derived material once a
+    // protected value reaches the page.
+    document.querySelector('[name="email"]').addEventListener('input', event => {
+      document.querySelector('#protected-echo').textContent = `Confirmation echo: ${event.target.value}`;
+    });
+    // Deliberately invalidate a draft's inspected labels/options. The host
+    // should revalidate every selected target and reject stale proposals.
+    document.querySelector('#change-surface').addEventListener('click', () => {
+      document.querySelector('#email-label').firstChild.textContent = 'Email address (fixture wording revised)';
+      document.querySelector('[name="contact-method"] option[value="email"]').textContent = 'Electronic mail (fixture revision)';
+      document.querySelector('#surface-status').textContent = 'Fixture form surface: revised after inspection.';
+    });
+  </script>
+</body>
+</html>

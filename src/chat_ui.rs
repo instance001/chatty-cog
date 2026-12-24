@@ -273,12 +273,59 @@ pub(super) fn chat_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut ChattyC
         render_chat_input_panel(ui, app, &mut send_now);
     });
 
+    if app.browser_chat_dock_open {
+        egui::SidePanel::right("chat_browser_dock")
+            .resizable(true)
+            .default_width(app.browser_chat_dock_width)
+            .min_width(320.0)
+            .max_width((ui.available_width() * 0.65).max(420.0))
+            .show_inside(ui, |ui| {
+                let width = ui.max_rect().width();
+                if (app.browser_chat_dock_width - width).abs() > 0.5 {
+                    app.browser_chat_dock_width = width;
+                    app.persist_browser_workspace();
+                }
+                ui.horizontal(|ui| {
+                    ui.heading("Browser");
+                    if ui.small_button("Hide").clicked() { app.browser_chat_dock_open = false; app.persist_browser_workspace(); }
+                });
+                ui.small("Live selected Browser tab — the same session, controller, and authority.");
+                ui.separator();
+                let rect = ui.available_rect_before_wrap();
+                let (rect, _) = ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, egui::Color32::WHITE);
+                ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, egui::Color32::LIGHT_GRAY));
+                app.set_browser_chat_dock_target(rect, ui.ctx().pixels_per_point());
+            });
+    }
+
     egui::CentralPanel::default().show_inside(ui, |ui| render_chat_columns(ui, app));
 
     render_module_stage_window(ctx, app);
 
     app.scroll_to_bottom = false;
 
+    if send_now {
+        chat_actions::handle_chat_send(ctx, app);
+    }
+}
+
+/// A compact rendering of the very same ChattyCog conversation for the Browser
+/// workspace. It deliberately reuses `messages` and `composer`; there is no
+/// second agent, history, or memory lane hidden behind the browser surface.
+pub(super) fn browser_chat_mirror(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    app: &mut ChattyCogApp,
+) {
+    let mut send_now = false;
+    let transcript_height = (ui.available_height() - 96.0).max(120.0);
+    render_chat_transcript(ui, app, transcript_height);
+    ui.separator();
+    render_composer_row(ui, app, &mut send_now);
+    if app.is_generating {
+        ui.small("ChattyCog is generating. Use Interrupt before changing course.");
+    }
     if send_now {
         chat_actions::handle_chat_send(ctx, app);
     }
@@ -304,6 +351,8 @@ fn render_chat_status_panel(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             render_chat_voice_summary(ui, app);
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+            let browser_label = if app.browser_chat_dock_open { "Hide browser" } else { "Show browser" };
+            if ui.small_button(browser_label).clicked() { app.browser_chat_dock_open = !app.browser_chat_dock_open; app.persist_browser_workspace(); }
             render_chat_ecg_window(ui, app);
         });
     });
@@ -1326,6 +1375,11 @@ fn render_pending_sandbox_action(ui: &mut egui::Ui, action: &SandboxAction) {
         SandboxAction::Write { path, .. } => ui.label(format!("- write: {path}")),
         SandboxAction::Append { path, .. } => ui.label(format!("- append: {path}")),
         SandboxAction::Read { path } => ui.label(format!("- read: {path}")),
+        SandboxAction::ReadRange {
+            path,
+            offset,
+            max_chars,
+        } => ui.label(format!("- read range: {path} @ {offset} ({max_chars} chars)")),
         SandboxAction::List => ui.label("- list".to_string()),
         SandboxAction::Preload {
             paths,

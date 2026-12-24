@@ -392,6 +392,12 @@ fn render_models_orchestrator_prefs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             llama_dyn::LOCAL_CHAT_CONTEXT_TOKENS,
             llama_dyn::LOCAL_CHAT_SAFE_CONTEXT_TOKENS,
         ));
+        ui.small("Context budget is a host planning limit for long-document work. Set it to what this machine can sustain, even when the selected model advertises more.");
+        ui.small(format!(
+            "Local runtime guide: normal ChattyCog chat currently allocates {} tokens; CPU/GPU safe mode allocates {}. Use a lower practical budget if RAM or VRAM is tight. Cloud entries require the provider/model's documented context limit.",
+            llama_dyn::LOCAL_CHAT_CONTEXT_TOKENS,
+            llama_dyn::LOCAL_CHAT_SAFE_CONTEXT_TOKENS,
+        ));
         let mut live_changed = false;
         ui.horizontal(|ui| {
             if ui.button("Copy from current").clicked() {
@@ -425,6 +431,22 @@ fn render_models_orchestrator_prefs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
                     .text("Reply output cap (tokens)"),
             )
             .changed();
+        live_changed |= ui
+            .add(
+                egui::Slider::new(&mut app.prefs.orchestrator_context_tokens, 1024..=131_072)
+                    .logarithmic(true)
+                    .text("Practical context budget (tokens)"),
+            )
+            .changed();
+        let review_reserve = (app.prefs.orchestrator.max_tokens.max(256) as usize)
+            .saturating_add(1_200);
+        let available = (app.prefs.orchestrator_context_tokens.max(1024) as usize)
+            .saturating_sub(review_reserve);
+        let estimated_chars = available.saturating_mul(3).clamp(1_000, 60_000);
+        ui.small(format!(
+            "Long-document guide: reserve {} tokens for reply + host context; approximately {} input tokens / {} source characters remain per pass before actual-prompt measurement.",
+            review_reserve, available, estimated_chars
+        ));
         if live_changed {
             app.apply_live_orchestrator_prefs();
             app.prefs_status = format!(

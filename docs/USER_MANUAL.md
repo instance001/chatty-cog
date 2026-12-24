@@ -2,6 +2,37 @@
 
 This guide assumes you are starting from scratch and have never used Rust, GGUF models, or llama.cpp before.
 
+## Browser private-input boundary
+
+The Browser completion sheet can send selected private text fields and reviewed
+low-risk choices to the current page. Private text is held temporarily by the
+host and delivered through its live browser channel; it is not part of the
+serialized proposal or the value-free execution receipt. The tab is guarded
+before delivery, including if the outcome is interrupted or uncertain. Page
+capture, interaction inspection, site mapping, and AI analysis are withheld on
+that tab; use the live page directly or open a clean tab for separate analysis.
+Execution outcomes arrive through the host's script-completion callback rather
+than the page's message bridge. They are reports from code running on the page,
+so check the live form: a report does not guarantee the website accepted or
+retained a value.
+
+If an execution result cannot arrive, **Stop waiting for result** releases the
+pending operation without declaring success or unlocking the tab. Closing the
+originating tab also releases its pending operation. An interrupted workflow
+does not restore private text: enter it again in a new appropriate session.
+
+This boundary concerns ChattyCog's own processing. The destination website,
+WebView's native profile and storage, and operating system may handle entered
+information separately. Operate passwords and other high-risk credentials
+directly on the page.
+
+## Closing ChattyCog
+
+On Windows, after ChattyCog begins processing a close request it gives its
+owned hosts time to shut down normally. If shutdown is still stuck after 12
+seconds, it forcibly ends the application and retained host processes. Work
+that has not finished saving by then may be lost.
+
 ## What is chatty-cog?
 
 chatty-cog is a Windows desktop app for local-first, cloud-optional AI work.

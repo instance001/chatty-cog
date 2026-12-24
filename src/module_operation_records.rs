@@ -467,10 +467,46 @@ fn write_immutable_file(path: &Path, bytes: &[u8]) -> Result<()> {
                 );
             }
         }
+        // Some Windows volumes and app containers deny hard links outright.
+        // Reserve the final name with CREATE_NEW in that case: this preserves
+        // the no-overwrite invariant even though the optimized atomic-link
+        // commit path is unavailable.
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            std::fs::remove_file(&temporary).ok();
+            write_exclusive_immutable_file(path, bytes)
+        }
         Err(error) => {
             std::fs::remove_file(&temporary).ok();
             Err(error).with_context(|| format!("commit immutable record {}", path.display()))
         }
+    }
+}
+
+fn write_exclusive_immutable_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    match options.open(path) {
+        Ok(mut file) => {
+            if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+                drop(file);
+                std::fs::remove_file(path).ok();
+                return Err(error).with_context(|| format!("write {}", path.display()));
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let existing =
+                std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+            if existing == bytes {
+                Ok(())
+            } else {
+                bail!(
+                    "refusing to overwrite immutable operation record {}",
+                    path.display()
+                );
+            }
+        }
+        Err(error) => Err(error).with_context(|| format!("create {}", path.display())),
     }
 }
 

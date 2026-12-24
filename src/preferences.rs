@@ -123,6 +123,10 @@ pub struct AppPreferences {
     pub bookkeeper_model_selection: Option<String>,
     #[serde(default)]
     pub orchestrator: GenParams,
+    /// Host planning budget. The operator may choose a smaller practical value
+    /// than a model's advertised maximum.
+    #[serde(default = "default_orchestrator_context_tokens")]
+    pub orchestrator_context_tokens: i32,
     #[serde(default)]
     pub bookkeeper: GenParams,
     #[serde(default)]
@@ -183,6 +187,7 @@ impl Default for AppPreferences {
             orchestrator_model_selection: None,
             bookkeeper_model_selection: None,
             orchestrator: GenParams::default(),
+            orchestrator_context_tokens: default_orchestrator_context_tokens(),
             bookkeeper: GenParams {
                 temp: 0.2,
                 top_p: 0.9,
@@ -209,6 +214,10 @@ impl Default for AppPreferences {
             modules: HashMap::new(),
         }
     }
+}
+
+fn default_orchestrator_context_tokens() -> i32 {
+    4096
 }
 
 fn default_true() -> bool {
@@ -241,6 +250,9 @@ pub fn load_prefs(path: &Path) -> Result<AppPreferences> {
     {
         // Migrate the legacy chat default so older installs don't keep truncating replies.
         prefs.orchestrator.max_tokens = 1024;
+    }
+    if prefs.orchestrator_context_tokens < 1024 {
+        prefs.orchestrator_context_tokens = default_orchestrator_context_tokens();
     }
     if prefs.bookkeeper.max_tokens <= 0 {
         prefs.bookkeeper.max_tokens = 256;

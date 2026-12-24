@@ -1103,6 +1103,19 @@ fn render_module_support_panels(
                     GenEvent::Info(s) => {
                         st.status = format!("Runtime: {}", truncate_for_ui(&s, 120))
                     }
+                    GenEvent::PromptBudget {
+                        rendered_prompt_tokens,
+                        accepted_prompt_tokens,
+                        context_tokens,
+                        configured_reply_reserve_tokens,
+                        effective_reply_tokens,
+                    } => {
+                        st.status = if rendered_prompt_tokens == accepted_prompt_tokens {
+                            format!("Exact rendered prompt: {rendered_prompt_tokens} + reply reserve {configured_reply_reserve_tokens} / {context_tokens}; output {effective_reply_tokens}")
+                        } else {
+                            format!("Context pressure: prompt {rendered_prompt_tokens} + reserve {configured_reply_reserve_tokens}; {accepted_prompt_tokens} fit / {context_tokens}; output {effective_reply_tokens}")
+                        };
+                    }
                     GenEvent::Error(e) => {
                         st.status = format!("Error: {e}");
                         st.is_running = false;
@@ -1204,6 +1217,15 @@ Keep the reply practical and concise.\n"
                                 top_p,
                                 top_k,
                                 &cancel_for_thread,
+                                |rendered_prompt_tokens, accepted_prompt_tokens, context_tokens, configured_reply_reserve_tokens, effective_reply_tokens| {
+                                    let _ = tx.send(GenEvent::PromptBudget {
+                                        rendered_prompt_tokens,
+                                        accepted_prompt_tokens,
+                                        context_tokens,
+                                        configured_reply_reserve_tokens,
+                                        effective_reply_tokens,
+                                    });
+                                },
                                 |tok| {
                                     let _ = tx.send(GenEvent::Token(tok.to_string()));
                                 },

@@ -313,6 +313,7 @@ impl Llama {
         top_p: f32,
         top_k: i32,
         cancel: &std::sync::atomic::AtomicBool,
+        mut on_prompt_budget: impl FnMut(usize, usize, usize, usize, usize),
         mut on_token: impl FnMut(&str),
     ) -> Result<()> {
         // llama.cpp backend init/free is process-global. Serialize runtime use to avoid
@@ -335,6 +336,7 @@ impl Llama {
                 top_p,
                 top_k,
                 cancel,
+                &mut on_prompt_budget,
                 &mut on_token,
             )
         };
@@ -358,6 +360,7 @@ impl Llama {
                     top_p,
                     top_k,
                     cancel,
+                    &mut on_prompt_budget,
                     &mut on_token,
                 );
 
@@ -378,6 +381,7 @@ impl Llama {
                             top_p,
                             top_k,
                             cancel,
+                    &mut on_prompt_budget,
                             &mut on_token,
                         );
                         match cpu_res {
@@ -397,6 +401,7 @@ impl Llama {
                                     top_p,
                                     top_k,
                                     cancel,
+                    &mut on_prompt_budget,
                                     &mut on_token,
                                 );
                                 match cpu_safe_res {
@@ -443,6 +448,7 @@ impl Llama {
         top_p: f32,
         top_k: i32,
         cancel: &std::sync::atomic::AtomicBool,
+        on_prompt_budget: &mut dyn FnMut(usize, usize, usize, usize, usize),
         on_token: &mut dyn FnMut(&str),
     ) -> Result<()> {
         self.ensure_backend_runtime(matches!(backend, BackendMode::GpuAllowed { .. }))?;
@@ -483,8 +489,17 @@ impl Llama {
 
         let prompt = self.build_prompt(model, system, user)?;
         let mut prompt_tokens = self.tokenize(vocab, &prompt, true)?;
+        let assembled_prompt_tokens = prompt_tokens.len();
         let effective_max_tokens =
             self.fit_prompt_tokens_to_context(ctx, &mut prompt_tokens, max_tokens, on_token)?;
+        let context_tokens = unsafe { (self.llama_n_ctx)(ctx.cast_const()) } as usize;
+        on_prompt_budget(
+            assembled_prompt_tokens,
+            prompt_tokens.len(),
+            context_tokens,
+            max_tokens,
+            effective_max_tokens,
+        );
 
         let mut n_past: llama_pos = 0;
         self.eval_chunked(ctx, &prompt_tokens, n_past, 512)?;

@@ -27,6 +27,7 @@ fn main() -> Result<()> {
         0.9,
         40,
         &cancel,
+        |_, _, _, _, _| {},
         |t| out.push_str(t),
     )?;
 

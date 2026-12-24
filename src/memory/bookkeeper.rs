@@ -346,6 +346,7 @@ fn run_local_bookkeeper(
                         0.95,
                         generation_top_k,
                         &cancel,
+                        |_, _, _, _, _| {},
                         |t| out.push_str(t),
                     )
                     .and_then(|_| sanitize_required_json_candidate(&out))
@@ -369,6 +370,7 @@ fn run_local_bookkeeper(
                         0.95,
                         generation_top_k,
                         &cancel,
+                        |_, _, _, _, _| {},
                         |t| out.push_str(t),
                     )
                     .and_then(|_| sanitize_required_json_candidate(&out))

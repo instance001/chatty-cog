@@ -1,6 +1,12 @@
 /target/
+/target-fixture-validation*/
 /MECHANISM_AUDIT.md
 **/target/
+
+# Local browser sessions, downloads, and temporary reference documents.
+/browser/
+/downloads/
+/temp_browser_docs/
 
 # Common local heavyweight model/runtime/archive artifacts should never be committed.
 *.gguf

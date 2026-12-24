@@ -135,6 +135,61 @@ pub(super) fn sandbox_tab(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
 
     ui.add_space(8.0);
 
+    let sessions = chattycog_gui::long_document::list_sessions(&dir);
+    if !sessions.is_empty() {
+        ui.group(|ui| {
+            ui.heading("Long document reviews");
+            ui.small("Committed progress advances only after the matching checkpoint note is approved and persisted.");
+            for session in sessions.iter().take(6) {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(&session.source_path);
+                    ui.small(format!("{} | {} reviewed chunks", session.status, session.completed_chunks));
+                    if ui.small_button("Resume").clicked() {
+                        let source = dir.join(&session.source_path);
+                        if source.is_file() {
+                            app.open_sandbox_file_in_editor(&source);
+                            app.start_long_document_review_from_selected();
+                        } else {
+                            app.sandbox_status = "Review source is no longer available in the sandbox.".to_string();
+                        }
+                    }
+                });
+                ui.small(format!(
+                    "Committed: {} / {} bytes | context {} | reply reserve {} | planned chunk {} chars",
+                    session.next_offset,
+                    session.source_bytes,
+                    session.budget.context_tokens,
+                    session.budget.reply_reserve_tokens,
+                    session.budget.planned_chunk_chars,
+                ));
+                if !session.workflow_id.is_empty()
+                    && let Ok(workflow) = chattycog_gui::inference_workflow::load_workflow(&dir, &session.workflow_id)
+                {
+                    let stale = workflow.steps.iter().filter(|step| matches!(step.state, chattycog_gui::inference_workflow::StepState::Stale)).count();
+                    ui.small(format!(
+                        "Workflow {} | {} logical steps | {} inference attempts{}",
+                        workflow.workflow_id,
+                        workflow.steps.len(),
+                        workflow.attempts.len(),
+                        if stale == 0 { String::new() } else { format!(" | {stale} stale downstream step(s)") },
+                    ));
+                }
+                if let Some(pending) = &session.pending_checkpoint {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(185, 125, 40),
+                        format!(
+                            "Retrieved, awaiting checkpoint: {}..{} ({}) | logical step {} | attempt {}",
+                            pending.start_offset, pending.end_offset, pending.checkpoint_id,
+                            pending.logical_step_id, pending.attempt_id,
+                        ),
+                    );
+                }
+            }
+        });
+        ui.add_space(8.0);
+    }
+
     ui.columns(2, |cols| {
         let image_preview_path = app
             .sandbox_editor_path
@@ -241,6 +296,16 @@ pub(super) fn sandbox_tab(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
                 }
                 if ui.button("Promote to ledger notes").clicked() {
                     app.promote_editor_text_to_ledger_notes();
+                }
+                if ui
+                    .add_enabled(
+                        app.sandbox_editor_path.is_some(),
+                        egui::Button::new("Start / resume long review"),
+                    )
+                    .on_hover_text("Create or resume a durable, context-budget-aware review session for the selected .md or .txt file. It prepares a review prompt but does not send it.")
+                    .clicked()
+                {
+                    app.start_long_document_review_from_selected();
                 }
                 if ui.button("Save as...").clicked() {
                     if let Some(path) = rfd::FileDialog::new().set_directory(&dir).save_file() {
