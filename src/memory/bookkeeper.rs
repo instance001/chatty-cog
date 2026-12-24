@@ -335,6 +335,7 @@ fn run_local_bookkeeper(
                 reply,
             } => {
                 let mut out = String::new();
+                let mut prompt_trimmed = false;
                 let draft_prompt = local_json_draft_prompt(&prompt, gpt_oss_json_mode);
                 let result = llama
                     .generate_chat(
@@ -342,14 +343,18 @@ fn run_local_bookkeeper(
                         "You are the Bookkeeper semantic sorter. Return compact JSON only.",
                         &draft_prompt,
                         max_tokens.max(256),
+                        crate::llama_dyn::LOCAL_BOOKKEEPER_CONTEXT_TOKENS,
                         0.1,
                         0.95,
                         generation_top_k,
                         &cancel,
-                        |_, _, _, _, _| {},
+                        |rendered, accepted, _, _, _| { prompt_trimmed |= rendered > accepted; },
                         |t| out.push_str(t),
                     )
-                    .and_then(|_| sanitize_required_json_candidate(&out))
+                    .and_then(|_| {
+                        if prompt_trimmed { anyhow::bail!("Bookkeeper draft exceeded its context; no truncated draft was accepted. Reduce the evidence or output budget."); }
+                        sanitize_required_json_candidate(&out)
+                    })
                     .map_err(|err| err.to_string());
                 let _ = reply.send(result);
             }
@@ -359,6 +364,7 @@ fn run_local_bookkeeper(
                 reply,
             } => {
                 let mut out = String::new();
+                let mut prompt_trimmed = false;
                 let draft_prompt = local_json_draft_prompt(&prompt, gpt_oss_json_mode);
                 let result = llama
                     .generate_chat(
@@ -366,14 +372,18 @@ fn run_local_bookkeeper(
                         "You are the Bookkeeper cold-atlas drafter. Return compact JSON only.",
                         &draft_prompt,
                         max_tokens.max(256),
+                        crate::llama_dyn::LOCAL_BOOKKEEPER_CONTEXT_TOKENS,
                         0.1,
                         0.95,
                         generation_top_k,
                         &cancel,
-                        |_, _, _, _, _| {},
+                        |rendered, accepted, _, _, _| { prompt_trimmed |= rendered > accepted; },
                         |t| out.push_str(t),
                     )
-                    .and_then(|_| sanitize_required_json_candidate(&out))
+                    .and_then(|_| {
+                        if prompt_trimmed { anyhow::bail!("Bookkeeper draft exceeded its context; no truncated draft was accepted. Reduce the evidence or output budget."); }
+                        sanitize_required_json_candidate(&out)
+                    })
                     .map_err(|err| err.to_string());
                 let _ = reply.send(result);
             }

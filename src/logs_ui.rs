@@ -98,6 +98,9 @@ pub(super) fn left_sidebar_logs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
     changed |= ui
         .add(egui::Slider::new(&mut app.bookkeeper_max_tokens, 1..=4096).text("max_tokens"))
         .changed();
+    if app.bookkeeper_max_tokens >= crate::llama_dyn::LOCAL_BOOKKEEPER_CONTEXT_TOKENS as i32 {
+        ui.colored_label(egui::Color32::from_rgb(180, 80, 20), "The reply cap must be smaller than the Bookkeeper's 4,096-token local context.");
+    }
     if changed {
         app.prefs.bookkeeper = GenParams {
             temp: app.bookkeeper_temp,

@@ -152,6 +152,21 @@ enum ContextProfile {
     Safe,
 }
 
+fn local_context_for_profile(requested: u32, profile: ContextProfile) -> u32 {
+    let requested = requested.clamp(1024, 131_072);
+    match profile {
+        ContextProfile::Default => requested,
+        ContextProfile::Safe => requested.min(LOCAL_CHAT_SAFE_CONTEXT_TOKENS),
+    }
+}
+
+fn validate_reply_reserve(context_tokens: usize, reply_tokens: usize) -> Result<()> {
+    if reply_tokens == 0 || reply_tokens >= context_tokens {
+        anyhow::bail!("Reply reserve ({reply_tokens} tokens) must be smaller than runtime context ({context_tokens} tokens); lower the reply cap or increase the context budget.");
+    }
+    Ok(())
+}
+
 unsafe extern "C" fn abort_callback(data: *mut c_void) -> bool {
     if data.is_null() {
         return false;
@@ -309,6 +324,7 @@ impl Llama {
         system: &str,
         user: &str,
         max_tokens: usize,
+        context_tokens: u32,
         temp: f32,
         top_p: f32,
         top_k: i32,
@@ -316,6 +332,7 @@ impl Llama {
         mut on_prompt_budget: impl FnMut(usize, usize, usize, usize, usize),
         mut on_token: impl FnMut(&str),
     ) -> Result<()> {
+        validate_reply_reserve(local_context_for_profile(context_tokens, ContextProfile::Default) as usize, max_tokens)?;
         // llama.cpp backend init/free is process-global. Serialize runtime use to avoid
         // concurrency issues between the orchestrator, bookkeeper, and AI-powered modules.
         let _lock = llama_runtime_lock();
@@ -332,6 +349,7 @@ impl Llama {
                 system,
                 user,
                 max_tokens,
+                context_tokens,
                 temp,
                 top_p,
                 top_k,
@@ -356,6 +374,7 @@ impl Llama {
                     system,
                     user,
                     max_tokens,
+                    context_tokens,
                     temp,
                     top_p,
                     top_k,
@@ -377,6 +396,7 @@ impl Llama {
                             system,
                             user,
                             max_tokens,
+                            context_tokens,
                             temp,
                             top_p,
                             top_k,
@@ -397,6 +417,7 @@ impl Llama {
                                     system,
                                     user,
                                     max_tokens,
+                                    context_tokens,
                                     temp,
                                     top_p,
                                     top_k,
@@ -444,6 +465,7 @@ impl Llama {
         system: &str,
         user: &str,
         max_tokens: usize,
+        context_tokens: u32,
         temp: f32,
         top_p: f32,
         top_k: i32,
@@ -470,7 +492,7 @@ impl Llama {
         }
         let _mguard = ModelFreeGuard { llama: self, model };
 
-        let ctx = self.create_context(model, backend, profile, cancel)?;
+        let ctx = self.create_context(model, backend, profile, context_tokens, cancel)?;
         struct CtxFreeGuard<'a> {
             llama: &'a Llama,
             ctx: *mut llama_context,
@@ -779,16 +801,11 @@ impl Llama {
         model: *mut llama_model,
         backend: BackendMode,
         profile: ContextProfile,
+        requested_context_tokens: u32,
         cancel: &AtomicBool,
     ) -> Result<*mut llama_context> {
         let mut params = unsafe { (self.llama_context_default_params)() };
-        // Conservative defaults; can be surfaced in Settings later. llama.cpp currently
-        // defaults to 512 here, which is too small once the GUI injects memory/sandbox
-        // context, so choose the app's desired chat context explicitly.
-        let desired_ctx: u32 = match profile {
-            ContextProfile::Default => LOCAL_CHAT_CONTEXT_TOKENS,
-            ContextProfile::Safe => LOCAL_CHAT_SAFE_CONTEXT_TOKENS,
-        };
+        let desired_ctx = local_context_for_profile(requested_context_tokens, profile);
         let desired_batch: u32 = match profile {
             ContextProfile::Default => 512,
             ContextProfile::Safe => 256,
@@ -1067,7 +1084,8 @@ impl Llama {
             return Ok(max_tokens);
         }
 
-        let generation_reserve = max_tokens.min(n_ctx.saturating_sub(1)).max(1);
+        validate_reply_reserve(n_ctx, max_tokens)?;
+        let generation_reserve = max_tokens;
         let usable_prompt_tokens = n_ctx.saturating_sub(generation_reserve).max(1);
         if prompt_tokens.len() <= usable_prompt_tokens {
             let available_generation_tokens = n_ctx.saturating_sub(prompt_tokens.len()).max(1);
@@ -1141,4 +1159,23 @@ fn prepend_to_path(dir: &Path) -> Result<()> {
         unsafe { std::env::set_var(key, &new_val) };
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    #[test]
+    fn local_context_respects_setting_and_safe_mode_never_increases_it() {
+        assert_eq!(local_context_for_profile(8192, ContextProfile::Default), 8192);
+        assert_eq!(local_context_for_profile(8192, ContextProfile::Safe), 2048);
+        assert_eq!(local_context_for_profile(1024, ContextProfile::Safe), 1024);
+        assert_eq!(local_context_for_profile(u32::MAX, ContextProfile::Default), 131_072);
+    }
+    #[test]
+    fn reply_reserve_must_leave_room_for_prompt() {
+        assert!(validate_reply_reserve(4096, 1024).is_ok());
+        assert!(validate_reply_reserve(1024, 1024).is_err());
+        assert!(validate_reply_reserve(2048, 4096).is_err());
+        assert!(validate_reply_reserve(4096, 0).is_err());
+    }
 }

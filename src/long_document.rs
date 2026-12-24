@@ -67,7 +67,25 @@ pub fn plan_chunk_chars(
     let input_tokens = context_tokens
         .saturating_sub(reply_reserve_tokens)
         .saturating_sub(host_reserve_tokens);
-    input_tokens.saturating_mul(3).clamp(1_000, 60_000)
+    let estimated_chars = input_tokens.saturating_mul(3).min(60_000);
+    // Below a useful source range, report context pressure instead of
+    // fabricating a minimum or scheduling many nearly empty passes.
+    if estimated_chars < 1_000 { 0 } else { estimated_chars }
+}
+
+/// Abandon only the uncommitted attempt after the runtime trimmed its prompt.
+/// A note already on disk needs human review and is never silently reconciled.
+pub fn retry_context_exhausted_checkpoint(sandbox: &Path, session: &mut LongDocumentSession, notes: &str, now: i64) -> Result<bool> {
+    if session.status != "context_exhausted" { return Ok(false); }
+    let Some(pending) = session.pending_checkpoint.as_ref() else { return Ok(false); };
+    let marker = format!("<!-- long-document-checkpoint:{} -->", pending.checkpoint_id);
+    if notes.contains(&marker) { bail!("The context-exhausted range already has a note on disk; review it before resolving this checkpoint. No progress was advanced."); }
+    let mut workflow = crate::inference_workflow::load_workflow(sandbox, &session.workflow_id)?;
+    workflow.fail_attempt(&pending.attempt_id, "Prompt exceeded the runtime context; the range must be reviewed again.".to_string(), now)?;
+    crate::inference_workflow::save_workflow(sandbox, &workflow)?;
+    session.pending_checkpoint = None;
+    session.status = "active".to_string();
+    Ok(true)
 }
 
 impl LongDocumentSession {
@@ -194,8 +212,34 @@ mod tests {
     use super::plan_chunk_chars;
 
     #[test]
+    fn context_exhaustion_retries_without_advancing_review() {
+        use super::*;
+        use crate::inference_workflow::{self as wf, *};
+        let root = std::env::temp_dir().join(format!("chattycog-budget-retry-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let mut workflow = InferenceWorkflow::new("budget-wf".into(), "test".into(), 1);
+        workflow.ensure_step(LogicalStep { step_id: "step".into(), objective: "review".into(), expected_output: "note".into(), dependencies: vec![], budget: InferenceBudget { context_tokens: 2048, reply_reserve_tokens: 512 }, state: StepState::Pending, selected_attempt_id: None, selected_artifact_id: None }).unwrap();
+        workflow.begin_attempt("step", "attempt".into(), 2).unwrap();
+        wf::save_workflow(&root, &workflow).unwrap();
+        let mut session = LongDocumentSession::new("session".into(), "source.md".into(), "digest".into(), 200, "notes.md".into(), LongDocumentBudget { context_tokens: 2048, reply_reserve_tokens: 512, host_reserve_tokens: 1200, planned_chunk_chars: 1000, tokenizer_kind: "test".into() }, 1);
+        session.workflow_id = "budget-wf".into(); session.next_offset = 25; session.status = "context_exhausted".into();
+        session.pending_checkpoint = Some(LongDocumentPendingCheckpoint { checkpoint_id: "checkpoint".into(), start_offset: 25, end_offset: 100, retrieved_at_unix_ms: 2, logical_step_id: "step".into(), attempt_id: "attempt".into() });
+        let mut with_note = session.clone();
+        assert!(retry_context_exhausted_checkpoint(&root, &mut with_note, "<!-- long-document-checkpoint:checkpoint -->", 3).is_err());
+        assert_eq!(with_note.next_offset, 25);
+        assert!(with_note.pending_checkpoint.is_some());
+        assert!(retry_context_exhausted_checkpoint(&root, &mut session, "", 3).unwrap());
+        assert_eq!(session.next_offset, 25);
+        assert!(session.pending_checkpoint.is_none());
+        assert_eq!(wf::load_workflow(&root, "budget-wf").unwrap().attempts[0].state, AttemptState::Failed);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn fallback_chunk_reserves_output_and_host_context() {
         assert_eq!(plan_chunk_chars(8_192, 1_024, 1_200), 17_904);
-        assert_eq!(plan_chunk_chars(1_024, 1_024, 1_200), 1_000);
+        assert_eq!(plan_chunk_chars(1_024, 1_024, 1_200), 0);
+        assert_eq!(plan_chunk_chars(2_300, 1_024, 1_200), 0);
+        assert_eq!(plan_chunk_chars(4_096, 512, 1_200), 7_152);
     }
 }

@@ -299,7 +299,7 @@ pub(super) fn chat_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut ChattyC
             });
     }
 
-    egui::CentralPanel::default().show_inside(ui, |ui| render_chat_columns(ui, app));
+    egui::CentralPanel::default().show_inside(ui, |ui| render_chat_columns(ui, app, false));
 
     render_module_stage_window(ctx, app);
 
@@ -310,22 +310,34 @@ pub(super) fn chat_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut ChattyC
     }
 }
 
-/// A compact rendering of the very same ChattyCog conversation for the Browser
-/// workspace. It deliberately reuses `messages` and `composer`; there is no
-/// second agent, history, or memory lane hidden behind the browser surface.
+/// The Browser workspace presents the same conversation and memory state with
+/// independent layout and scroll positions for this presentation surface.
 pub(super) fn browser_chat_mirror(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
     app: &mut ChattyCogApp,
 ) {
     let mut send_now = false;
-    let transcript_height = (ui.available_height() - 96.0).max(120.0);
-    render_chat_transcript(ui, app, transcript_height);
-    ui.separator();
-    render_composer_row(ui, app, &mut send_now);
-    if app.is_generating {
-        ui.small("ChattyCog is generating. Use Interrupt before changing course.");
-    }
+    ui.push_id("browser_chat_surface", |ui| {
+        egui::TopBottomPanel::bottom("browser_chat_composer").show_inside(ui, |ui| {
+            render_composer_row(ui, app, &mut send_now);
+            if app.is_generating {
+                ui.small("ChattyCog is generating. Use Interrupt before changing course.");
+            }
+        });
+        let width = ui.available_width();
+        let height = ui.available_height();
+        egui::ScrollArea::vertical()
+            .id_salt("browser_chat_layout_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.allocate_ui(egui::vec2(width, height.max(440.0)), |ui| {
+                    ui.set_width(width);
+                    render_chat_columns(ui, app, true);
+                });
+            });
+    });
+    app.scroll_to_bottom = false;
     if send_now {
         chat_actions::handle_chat_send(ctx, app);
     }
@@ -1440,14 +1452,14 @@ fn render_composer_row(ui: &mut egui::Ui, app: &mut ChattyCogApp, send_now: &mut
         let paused = app.orch_freeze_pending || matches!(&app.tab, Tab::Module(_));
         let waiting_for_reply = app.is_generating;
         let composer_enabled = !paused && !waiting_for_reply;
-        let action_button_width = 88.0;
-        let composer_width = (ui.available_width() - action_button_width - 12.0).max(240.0);
+        let action_button_width = 140.0;
+        let composer_width = (ui.available_width() - action_button_width).max(80.0);
         let composer_id = egui::Id::new("chat_composer");
         let input = ui.add_enabled_ui(composer_enabled, |ui| {
             ui.add_sized(
                 [composer_width, 56.0],
                 egui::TextEdit::multiline(&mut app.composer)
-                    .id_salt(composer_id)
+                    .id(composer_id)
                     .hint_text(if paused {
                         "Orchestrator paused (module active)..."
                     } else if waiting_for_reply {
@@ -1464,6 +1476,7 @@ fn render_composer_row(ui: &mut egui::Ui, app: &mut ChattyCogApp, send_now: &mut
             && app.composer_had_focus_last_frame
             && composer_response.lost_focus()
             && !composer_response.has_focus()
+            && ui.ctx().memory(|mem| mem.focused().is_none())
             && !ui.input(|i| i.pointer.any_pressed() || i.key_pressed(egui::Key::Tab));
         if restore_focus {
             ui.ctx().memory_mut(|mem| mem.request_focus(composer_id));
@@ -1490,7 +1503,7 @@ fn render_composer_row(ui: &mut egui::Ui, app: &mut ChattyCogApp, send_now: &mut
     });
 }
 
-fn render_chat_columns(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
+fn render_chat_columns(ui: &mut egui::Ui, app: &mut ChattyCogApp, mirror: bool) {
     let panel_height = ui.available_height().max(0.0);
     // The connected-module preparation panel can legitimately be tall. Keep
     // the transcript usable instead of forcing three minimum-height columns
@@ -1519,20 +1532,20 @@ fn render_chat_columns(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
         .prefs
         .chat_right_panel_width
         .clamp(min_side_width, max_right_width);
-    if (app.prefs.chat_right_panel_width - desired_right_width).abs() > f32::EPSILON {
+    if !mirror && (app.prefs.chat_right_panel_width - desired_right_width).abs() > f32::EPSILON {
         app.prefs.chat_right_panel_width = desired_right_width;
     }
     let previous_spacing = ui.spacing().item_spacing;
     ui.spacing_mut().item_spacing.x = gap;
 
-    egui::SidePanel::right("chat_lukewarm_panel")
+    egui::SidePanel::right(ui.make_persistent_id("chat_lukewarm_panel"))
         .resizable(true)
         .default_width(desired_right_width)
         .min_width(min_side_width)
         .max_width(max_right_width)
         .show_inside(ui, |ui| {
             let measured_width = ui.max_rect().width().clamp(min_side_width, max_right_width);
-            if (app.prefs.chat_right_panel_width - measured_width).abs() > 0.5 {
+            if !mirror && (app.prefs.chat_right_panel_width - measured_width).abs() > 0.5 {
                 app.prefs.chat_right_panel_width = measured_width;
                 app.persist_chat_layout_prefs();
             }
@@ -1540,7 +1553,7 @@ fn render_chat_columns(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             render_chat_lukewarm_panel(ui, app, panel_height);
         });
 
-    egui::SidePanel::left("chat_hot_memory_panel")
+    egui::SidePanel::left(ui.make_persistent_id("chat_hot_memory_panel"))
         .resizable(false)
         .exact_width(left_width)
         .show_inside(ui, |ui| {
@@ -1570,7 +1583,7 @@ fn render_chat_columns_stacked(
         egui::Layout::left_to_right(egui::Align::Min),
         |ui| {
             let half_gap = gap * 0.5;
-            let side_width = ((ui.available_width() - half_gap) * 0.5).max(180.0);
+            let side_width = ((ui.available_width() - half_gap) * 0.5).max(0.0);
             ui.allocate_ui_with_layout(
                 egui::vec2(side_width, top_panel_height),
                 egui::Layout::top_down(egui::Align::Min),
@@ -1632,7 +1645,7 @@ fn render_chat_transcript(ui: &mut egui::Ui, app: &mut ChattyCogApp, panel_heigh
                     for msg in &app.messages {
                         message_bubble(ui, msg);
                     }
-                    if app.is_generating && !app.assistant_draft.is_empty() {
+                    if app.is_generating && app.browser_find_pending.is_none() && !app.assistant_draft.is_empty() {
                         let (visible, thinking) = split_assistant_output(&app.assistant_draft);
                         message_bubble(
                             ui,

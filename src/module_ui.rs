@@ -1001,7 +1001,7 @@ fn render_module_support_panels(
         if mf.ai_enabled {
             ui.separator();
             ui.heading("Module AI");
-            ui.label("This module can run its own local model while the orchestrator is paused. Hybrid cloud lanes are currently focused on ChattyCog's core orchestrator and Bookkeeper.");
+            ui.label("This module can run its own local model while the orchestrator is paused. It uses the practical context budget in Models; its reply cap is configured here. Hybrid cloud lanes are focused on the core orchestrator and Bookkeeper.");
 
             let models_dir = app.models_dir.clone();
             let modules_dir = app.modules_dir.clone();
@@ -1018,6 +1018,7 @@ fn render_module_support_panels(
             let preferred_model_path =
                 app.resolve_portable_model_hint(preferred_model_hint.as_deref());
 
+            let module_context_tokens = app.prefs.orchestrator_context_tokens.clamp(1024, 131_072) as u32;
             let st = app
                 .module_ai
                 .entry(module_id.to_string())
@@ -1213,6 +1214,7 @@ Keep the reply practical and concise.\n"
                                 &system,
                                 &input,
                                 max_tokens,
+                                module_context_tokens,
                                 temp,
                                 top_p,
                                 top_k,

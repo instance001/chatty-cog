@@ -12,6 +12,7 @@ pub(super) fn left_sidebar_browser(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
     ui.small("Websites handle anything entered into them under their own policies. Pop-ups are blocked and downloads require your approval; private-entry protection covers only this host's own pipeline.");
     ui.add_space(8.0);
     ui.label("Current browser status");
+    ui.small(&app.browser_host_status);
     ui.small(&app.browser_status);
 }
 
@@ -22,6 +23,30 @@ pub(super) fn browser_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut Chat
     render_page_tabs(ui, app);
     ui.separator();
     render_browser_controls(ui, app);
+    // The browser is a native child window and can cover floating egui windows.
+    // Reserve normal layout space so the WebView is positioned below the finder.
+    if app.browser_find_open {
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.strong("Find on this site");
+                if ui.small_button("Close").clicked() { app.browser_find_open = false; }
+            });
+            ui.label("What would you like to find?");
+            ui.add(egui::TextEdit::multiline(&mut app.browser_find_question).id(egui::Id::new("browser_find_question")).desired_rows(2).desired_width(400.0).char_limit(1000));
+            let current_origin = app.browser_tabs.get(app.browser_selected_tab).and_then(|tab| super::browser_origin(&tab.url));
+            let has_map = current_origin.as_ref().is_some_and(|origin| app.browser_saved_site_maps.iter().any(|map| &map.origin == origin && map.state == "complete" && !map.pages.is_empty()));
+            if has_map {
+                ui.small("Uses the most recently saved completed map for this site.");
+            } else {
+                ui.checkbox(&mut app.browser_find_map_first, "Map this site first if it is not mapped");
+                ui.small("Mapping uses the current page and the page/depth bounds shown in the browser.");
+            }
+            ui.small("Your question and up to 100 mapped page titles and addresses are sent to the selected model in bounded passes. It may open a likely mapped page in this tab.");
+            if ui.add_enabled(!app.is_generating && !app.browser_find_question.trim().is_empty(), egui::Button::new("Find likely page")).clicked() {
+                app.browser_find_on_site();
+            }
+        });
+    }
     if app.browser_current_tab_is_tainted() {
         ui.group(|ui| {
             ui.colored_label(
@@ -329,30 +354,47 @@ pub(super) fn browser_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut Chat
 
     let panel_height = ui.available_height().max(260.0);
     if app.browser_ai_panel_open {
-        egui::SidePanel::right("browser_ai_mirror")
-            .resizable(true)
-            .default_width(app.browser_ai_panel_width)
-            .min_width(260.0)
-            .max_width((ui.available_width() * 0.55).max(300.0))
+        let max_width = (ui.available_width() - 300.0).max(260.0);
+        let panel_width = app.browser_ai_panel_width.clamp(260.0, max_width);
+        let panel = egui::SidePanel::right("browser_ai_mirror")
+            .resizable(false)
+            .exact_width(panel_width)
             .show_inside(ui, |ui| {
-                let width = ui.max_rect().width();
-                if (app.browser_ai_panel_width - width).abs() > 1.0 {
-                    app.browser_ai_panel_width = width;
-                    app.persist_browser_workspace();
-                }
-                ui.horizontal(|ui| {
+                // A panel's measured width otherwise expands to fit any child
+                // that has a larger minimum width, undoing a rightward drag.
+                // Lay out the chat in a clipped child without letting its
+                // contents enlarge the panel's resize rectangle.
+                let outer_rect = ui.available_rect_before_wrap();
+                ui.allocate_rect(outer_rect, egui::Sense::hover());
+                let mut rect = outer_rect;
+                rect.min.x = (rect.min.x + 10.0).min(rect.max.x);
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                content.set_clip_rect(rect);
+                content.horizontal(|ui| {
                     ui.heading("ChattyCog");
                     if ui.small_button("Hide").clicked() {
                         app.browser_ai_panel_open = false;
                         app.persist_browser_workspace();
                     }
                 });
-                ui.small(
+                content.small(
                     "This is the main ChattyCog conversation, mirrored here for browser work.",
                 );
-                ui.separator();
-                chat_ui::browser_chat_mirror(ui, ctx, app);
+                content.separator();
+                chat_ui::browser_chat_mirror(&mut content, ctx, app);
             });
+        // Put the grip inside the egui panel, away from the native WebView
+        // window, so the WebView cannot intercept the resize gesture.
+        if let Some(width) = browser_chat_resize_grip(ui, panel.response.rect, max_width) {
+            if (app.browser_ai_panel_width - width).abs() > 0.5 {
+                app.browser_ai_panel_width = width;
+                app.persist_browser_workspace();
+            }
+        }
     }
 
     egui::CentralPanel::default().show_inside(ui, |ui| {
@@ -378,6 +420,66 @@ pub(super) fn browser_tab(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut Chat
             );
         }
     });
+}
+
+fn browser_chat_resize_grip(ui: &mut egui::Ui, panel_rect: egui::Rect, max_width: f32) -> Option<f32> {
+    let grip_rect = egui::Rect::from_min_max(
+        panel_rect.left_top(),
+        egui::pos2((panel_rect.left() + 10.0).min(panel_rect.right()), panel_rect.bottom()),
+    );
+    let grip = ui.interact(grip_rect, ui.make_persistent_id("browser_chat_resize_grip"), egui::Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+        .on_hover_text("Drag to resize chat");
+    let color = if grip.dragged() || grip.hovered() { ui.visuals().widgets.active.fg_stroke.color } else { ui.visuals().widgets.noninteractive.fg_stroke.color };
+    ui.painter().vline(grip_rect.center().x, grip_rect.y_range(), egui::Stroke::new(1.0, color));
+    grip.dragged().then(|| grip.interact_pointer_pos()).flatten()
+        .map(|pointer| (panel_rect.right() - pointer.x).clamp(260.0, max_width))
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+
+    #[test]
+    fn dragging_chat_grip_right_keeps_the_narrower_width() {
+        let ctx = egui::Context::default();
+        let width = std::cell::Cell::new(800.0_f32);
+        let panel_rect = std::cell::Cell::new(egui::Rect::NOTHING);
+        let frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 800.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let panel = egui::SidePanel::right("test_browser_chat")
+                        .resizable(false).exact_width(width.get())
+                        .show_inside(ui, |ui| {
+                            let rect = ui.available_rect_before_wrap();
+                            ui.allocate_rect(rect, egui::Sense::hover());
+                        });
+                    panel_rect.set(panel.response.rect);
+                    if let Some(next) = browser_chat_resize_grip(ui, panel_rect.get(), 1200.0) {
+                        width.set(next);
+                    }
+                    egui::CentralPanel::default().show_inside(ui, |_| {});
+                });
+            });
+        };
+        frame(vec![]);
+        let start = egui::pos2(panel_rect.get().left() + 5.0, panel_rect.get().center().y);
+        let end = egui::pos2(start.x + 350.0, start.y);
+        frame(vec![egui::Event::PointerMoved(start), egui::Event::PointerButton {
+            pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE,
+        }]);
+        frame(vec![egui::Event::PointerMoved(end)]);
+        frame(vec![egui::Event::PointerButton {
+            pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        frame(vec![]);
+        assert!(width.get() < 500.0, "rightward drag should narrow the panel, got {}", width.get());
+    }
 }
 
 fn render_page_tabs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
@@ -488,6 +590,12 @@ fn render_browser_controls(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             if ui.small_button("Resume map").clicked() { app.browser_resume_site_map(); }
             if ui.small_button("Discard queue").on_hover_text("Keeps already captured workflow artifacts.").clicked() { app.browser_discard_site_map(); }
         }
+        if map_state.as_deref() == Some("blocked_protected_input") {
+            if ui.small_button("Discard blocked map queue").on_hover_text("Discards the blocked queue while preserving captured Sandbox artifacts and the tab's privacy protections.").clicked() { app.browser_discard_site_map(); }
+        }
+        if ui.add_enabled(!protected_page, egui::Button::new("Find on site…")).on_hover_text("Ask ChattyCog to find a likely destination in this site's saved map.").clicked() {
+            app.browser_find_open = true;
+        }
         if ui.add_enabled(!protected_page, egui::Button::new("View page")).on_hover_text("Disabled after private input reaches this tab.").clicked() {
             app.browser_request_page_view();
         }
@@ -559,27 +667,68 @@ fn render_browser_controls(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             run.pages.len(), run.queued.len(), run.active.as_ref().map(|item| item.depth).unwrap_or(0), run.max_depth, run.max_pages
         ));
     }
-    if !app.browser_last_site_map_pages.is_empty() {
-        egui::CollapsingHeader::new(format!("Mapped pages ({})", app.browser_last_site_map_pages.len()))
+    if !app.browser_saved_site_maps.is_empty() {
+        let count = app.browser_saved_site_maps.len();
+        egui::CollapsingHeader::new(format!("Saved site maps ({count})"))
             .default_open(false)
             .show(ui, |ui| {
-                if ui.small_button("Open durable map index").on_hover_text("Open the committed Markdown map artifact in Sandbox.").clicked() {
-                    app.browser_open_site_map_index();
+                ui.small("Maps are grouped by site. Removing a map from this list retains its Sandbox workflow artifacts.");
+                let mut sites = std::collections::BTreeMap::<String, Vec<_>>::new();
+                for map in app.browser_saved_site_maps.clone() {
+                    sites.entry(map.origin.clone()).or_default().push(map);
                 }
-                ui.small("Select up to five page inventories for one bounded AI analysis. This does not browse or interact with pages.");
-                let pages = app.browser_last_site_map_pages.clone();
-                for page in pages {
-                    let mut selected = app.browser_site_map_selected.contains(&page.url);
-                    if ui.checkbox(&mut selected, format!("{} — {} links", browser_tab_label(&page.title), page.links.len())).changed() {
-                        if selected {
-                            if app.browser_site_map_selected.len() < 5 { app.browser_site_map_selected.insert(page.url.clone()); }
-                        } else { app.browser_site_map_selected.remove(&page.url); }
+                egui::ScrollArea::vertical().id_salt("browser_saved_maps").max_height(300.0).show(ui, |ui| {
+                    for (origin, maps) in sites {
+                        egui::CollapsingHeader::new(format!("{} ({} map(s))", origin, maps.len()))
+                            .id_salt((&origin, "site"))
+                            .show(ui, |ui| {
+                                for map in maps {
+                                    let id = map.workflow_id.clone();
+                                    let chosen = app.browser_last_site_map_workflow.as_deref() == Some(id.as_str());
+                                    egui::CollapsingHeader::new(format!("{} — {} page(s) · {}", id, map.pages.len(), map.state))
+                                        .id_salt((&id, "map"))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                if ui.button(if chosen { "Selected map" } else { "Select map" }).clicked() && !chosen {
+                                                    app.browser_select_saved_map(&id);
+                                                }
+                                                let in_progress = app.browser_site_map.as_ref().is_some_and(|run| run.workflow_id == id && run.state != "complete");
+                                                let confirm_id = ui.make_persistent_id((&id, "confirm_remove"));
+                                                let confirming = ui.data(|data| data.get_temp::<bool>(confirm_id).unwrap_or(false));
+                                                if confirming {
+                                                    if ui.button("Confirm remove").on_hover_text("Removes this browser map; Sandbox workflow artifacts remain.").clicked() {
+                                                        app.browser_delete_saved_map(&id);
+                                                        ui.data_mut(|data| data.remove::<bool>(confirm_id));
+                                                    }
+                                                    if ui.button("Cancel").clicked() { ui.data_mut(|data| data.remove::<bool>(confirm_id)); }
+                                                } else if ui.add_enabled(!in_progress, egui::Button::new("Remove map"))
+                                                    .on_hover_text("Remove from the browser collection. Discard a paused queue first; Sandbox artifacts are retained.").clicked() {
+                                                    ui.data_mut(|data| data.insert_temp(confirm_id, true));
+                                                }
+                                            });
+                                            if chosen {
+                                                if ui.small_button("Open durable map index").on_hover_text("Open the committed Markdown map artifact in Sandbox.").clicked() {
+                                                    app.browser_open_site_map_index();
+                                                }
+                                                ui.small("Select up to five page inventories for one bounded AI analysis.");
+                                                for page in &map.pages {
+                                                    let mut selected = app.browser_site_map_selected.contains(&page.url);
+                                                    if ui.checkbox(&mut selected, format!("{} — {} links", browser_tab_label(&page.title), page.links.len())).on_hover_text(&page.url).changed() {
+                                                        if selected {
+                                                            if app.browser_site_map_selected.len() < 5 { app.browser_site_map_selected.insert(page.url.clone()); }
+                                                        } else { app.browser_site_map_selected.remove(&page.url); }
+                                                    }
+                                                }
+                                                let selected = app.browser_site_map_selected.len();
+                                                if ui.add_enabled(!app.is_generating && selected > 0, egui::Button::new(format!("Analyze {selected} selected page(s)"))).clicked() {
+                                                    app.browser_analyze_selected_map_pages();
+                                                }
+                                            }
+                                        });
+                                }
+                            });
                     }
-                }
-                let selected = app.browser_site_map_selected.len();
-                if ui.add_enabled(!app.is_generating && selected > 0, egui::Button::new(format!("Analyze {selected} selected page(s)"))).clicked() {
-                    app.browser_analyze_selected_map_pages();
-                }
+                });
             });
     }
 }

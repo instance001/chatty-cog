@@ -32,8 +32,8 @@ impl ChattyCogApp {
         };
         let digest = sha256_digest(&bytes);
         let session_id = format!("review-{}", &digest[..16.min(digest.len())]);
-        let context_tokens = self.prefs.orchestrator_context_tokens.max(1024) as usize;
-        let reply_reserve_tokens = self.orch_max_tokens.max(256) as usize;
+        let context_tokens = self.prefs.orchestrator_context_tokens.clamp(1024, 131_072) as usize;
+        let reply_reserve_tokens = self.orch_max_tokens.max(1) as usize;
         let host_reserve_tokens = 1_200usize;
         let planned_chunk_chars = chattycog_gui::long_document::plan_chunk_chars(
             context_tokens,
@@ -57,7 +57,7 @@ impl ChattyCogApp {
                 digest,
                 bytes.len(),
                 notes_path.clone(),
-                budget,
+                budget.clone(),
                 now,
             ),
         };
@@ -74,6 +74,15 @@ impl ChattyCogApp {
             );
             if let Err(error) = chattycog_gui::inference_workflow::save_workflow(&dir, &workflow) {
                 self.sandbox_status = format!("Could not create inference workflow: {error}");
+                return;
+            }
+        }
+        // Retry a trimmed range from the committed offset; never reconcile
+        // a checkpoint note produced from an incomplete prompt.
+        if session.status == "context_exhausted" && session.pending_checkpoint.is_some() {
+            let notes = sandbox_read(&dir, &session.notes_path, 500_000).unwrap_or_default();
+            if let Err(error) = chattycog_gui::long_document::retry_context_exhausted_checkpoint(&dir, &mut session, &notes, now) {
+                self.sandbox_status = format!("Could not prepare the context-exhausted range for retry: {error}");
                 return;
             }
         }
@@ -108,6 +117,18 @@ impl ChattyCogApp {
                     }
                 }
             }
+        }
+        // Apply current settings to the next uncommitted range, but never
+        // rewrite the budget attached to a retrieved pending checkpoint.
+        if session.pending_checkpoint.is_none() && !session.is_complete() {
+            session.budget = budget;
+            if session.budget.planned_chunk_chars == 0 {
+                session.status = "context_exhausted".to_string();
+                let _ = chattycog_gui::long_document::save_session(&dir, &session);
+                self.sandbox_status = "No document input fits after the configured reply and host reserves. Increase context or reduce the reply cap before continuing.".to_string();
+                return;
+            }
+            if session.status == "context_exhausted" { session.status = "active".to_string(); }
         }
         if let Err(error) = chattycog_gui::long_document::save_session(&dir, &session) {
             self.sandbox_status = format!("Could not save long-document review session: {error}");
@@ -368,6 +389,12 @@ impl ChattyCogApp {
                     let review_session = chattycog_gui::long_document::find_session_for_notes(&dir, &path)
                         .ok()
                         .flatten();
+                    if let Some(session) = review_session.as_ref()
+                        && session.status == "context_exhausted" && session.pending_checkpoint.is_some()
+                    {
+                        status_lines.push(format!("Append blocked ({path}): the source prompt exceeded the runtime context. Resume the review to retry the range with an adjusted budget."));
+                        continue;
+                    }
                     if let Some(session) = review_session.as_ref()
                         && let Some(pending) = session.pending_checkpoint.as_ref()
                     {

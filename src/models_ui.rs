@@ -387,17 +387,8 @@ fn render_models_orchestrator_prefs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
             }
         });
         ui.add_space(6.0);
-        ui.small(format!(
-            "Reply output cap below is separate from local GGUF context: {} tokens normally; {} only if the runtime falls back to safety mode. llama.cpp's 512-token default is never used.",
-            llama_dyn::LOCAL_CHAT_CONTEXT_TOKENS,
-            llama_dyn::LOCAL_CHAT_SAFE_CONTEXT_TOKENS,
-        ));
-        ui.small("Context budget is a host planning limit for long-document work. Set it to what this machine can sustain, even when the selected model advertises more.");
-        ui.small(format!(
-            "Local runtime guide: normal ChattyCog chat currently allocates {} tokens; CPU/GPU safe mode allocates {}. Use a lower practical budget if RAM or VRAM is tight. Cloud entries require the provider/model's documented context limit.",
-            llama_dyn::LOCAL_CHAT_CONTEXT_TOKENS,
-            llama_dyn::LOCAL_CHAT_SAFE_CONTEXT_TOKENS,
-        ));
+        ui.small("The reply cap and practical context are independent. Local orchestrator and module text inference use this context setting; safe fallback uses at most 2,048 tokens. Multimodal turns receive the same requested context size.");
+        ui.small("Choose what your hardware can sustain. A larger context can use substantially more memory. Cloud providers may have separate context limits.");
         let mut live_changed = false;
         ui.horizontal(|ui| {
             if ui.button("Copy from current").clicked() {
@@ -438,15 +429,18 @@ fn render_models_orchestrator_prefs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
                     .text("Practical context budget (tokens)"),
             )
             .changed();
-        let review_reserve = (app.prefs.orchestrator.max_tokens.max(256) as usize)
-            .saturating_add(1_200);
-        let available = (app.prefs.orchestrator_context_tokens.max(1024) as usize)
-            .saturating_sub(review_reserve);
-        let estimated_chars = available.saturating_mul(3).clamp(1_000, 60_000);
-        ui.small(format!(
-            "Long-document guide: reserve {} tokens for reply + host context; approximately {} input tokens / {} source characters remain per pass before actual-prompt measurement.",
-            review_reserve, available, estimated_chars
-        ));
+        let context = app.prefs.orchestrator_context_tokens.clamp(1024, 131_072) as usize;
+        let reply = app.prefs.orchestrator.max_tokens.max(1) as usize;
+        let review_reserve = reply.saturating_add(1_200);
+        let available = context.saturating_sub(review_reserve);
+        let estimated_chars = chattycog_gui::long_document::plan_chunk_chars(context, reply, 1_200);
+        if reply >= context {
+            ui.colored_label(egui::Color32::from_rgb(180, 80, 20), "The reply cap must be smaller than the context; otherwise no prompt fits.");
+        } else if estimated_chars == 0 {
+            ui.colored_label(egui::Color32::from_rgb(180, 80, 20), "Document review has too little room after the reply and host reserves. Increase context or reduce the reply cap.");
+        } else {
+            ui.small(format!("Long-document estimate: reply reserve {reply} + host reserve 1,200 tokens; {available} estimated input tokens / up to {estimated_chars} source characters before actual prompt measurement."));
+        }
         if live_changed {
             app.apply_live_orchestrator_prefs();
             app.prefs_status = format!(
@@ -494,9 +488,12 @@ fn render_models_bookkeeper_prefs(ui: &mut egui::Ui, app: &mut ChattyCogApp) {
         );
         ui.add_space(6.0);
         ui.small(format!(
-            "Rolling-summary output cap below is separate from the local Bookkeeper context: {} tokens. Structured semantic and atlas drafts use their own evidence-sized output budget (512–4096 tokens). llama.cpp's 512-token context default is never used.",
+            "Rolling-summary output cap below is separate from the local Bookkeeper context: {} tokens. Structured semantic and atlas drafts use their own bounded output budget (up to 3,584 tokens for atlas drafts). llama.cpp's 512-token context default is never used.",
             llama_dyn::LOCAL_BOOKKEEPER_CONTEXT_TOKENS,
         ));
+        if app.bookkeeper_max_tokens >= llama_dyn::LOCAL_BOOKKEEPER_CONTEXT_TOKENS as i32 {
+            ui.colored_label(egui::Color32::from_rgb(180, 80, 20), "The Bookkeeper reply cap must be smaller than its 4,096-token context.");
+        }
         add_presets_bookkeeper(ui, app);
         let mut changed = false;
         changed |= ui
