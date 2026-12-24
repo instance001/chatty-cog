@@ -8,11 +8,12 @@ Demo modules:
 - `Work Schedule (Demo)` (`demo_work_schedule`)
 - `Meal Planner (Demo)` (`demo_meal_planner`)
 - `Errand Coach (AI Demo)` (`demo_errand_coach`) - includes a small per-module AI runner
+- `Review Queue (Protocol Demo)` (`demo_review_queue`) - demonstrates review-only module-owned staging
 
 They demonstrate:
 - Module discovery + dynamic tabs (opened from the Modules menu)
 - Module workspace surfaces (`ui.json` form or `workspace.md` editor)
-- Hosted module UIs via `visual_load.json` (all three demo modules now ship as bundled webview examples)
+- Hosted module UIs via `visual_load.json` (the schedule, meal, and errand demos ship with hosted webviews)
 - A real room-aware/multiplayer hosted module (`Work Schedule`) that reacts to shared-room sessions, host-led mirroring, and talking-stick control
 - A living incoming-asset lane example (`Work Schedule`), where approved assets landing in `lesson_assets` can be previewed, imported into the planner, and marked consumed from inside the hosted module UI
 - Automatic "on suspend" rundown -> cold log -> module status updates
@@ -22,18 +23,14 @@ They demonstrate:
 ## Where the demo modules live
 
 They ship in:
-- `chattycog_gui/modules/`
+- `modules/`
 
-Each module includes:
-- `manifest.json` (required for discovery)
-- `HANDSHAKE.md` (how to use the module)
-- `STATE_TEMPLATE.md` (optional fallback template for `workspace.md`)
-- `ui.json` (recommended) + `state.json` output after you save
+Each module has a `manifest.json` for discovery and a `HANDSHAKE.md`. Depending on the demo, it may also include a hosted UI, a `ui.json` form, or a `STATE_TEMPLATE.md` / `workspace.md` fallback. The Review Queue demonstrates the optional operation contract.
 
 ## Suggested onboarding exercise (15-20 minutes)
 
 1) Start ChattyCog
-- Run `cargo run --manifest-path chattycog_gui/Cargo.toml --bin chattycog_gui`
+- Run `cargo run --bin chattycog_gui`
 
 2) Open **Work Schedule (Demo)**
 - Use **Modules -> Open: Work Schedule (Demo)**
@@ -64,4 +61,4 @@ Each module includes:
 
 - If you don't see modules in the Modules menu:
   - Use **Modules -> Rescan modules**
-  - Confirm the folders exist under `chattycog_gui/modules/` and contain `manifest.json`
+  - Confirm the folders exist under `modules/` and contain `manifest.json`

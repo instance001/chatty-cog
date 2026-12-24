@@ -111,7 +111,7 @@ You do not need fancy release engineering to be helpful. Clear beats clever.
 Best practice:
 
 - zip the module folder itself
-- when extracted, the user should get exactly one folder they can drop into `chattycog_gui/modules/`
+- when extracted, the user should get exactly one folder they can drop into `modules/`
 
 Good:
 
@@ -140,7 +140,7 @@ Your package should support this simple flow:
 
 1. Download the zip
 2. Extract it
-3. Copy the extracted module folder into `chattycog_gui/modules/`
+3. Copy the extracted module folder into `modules/`
 4. In ChattyCog, use **Modules -> Rescan modules**
 5. Open the module from the **Modules** menu
 
@@ -181,7 +181,7 @@ Before shipping, test both:
 
 ### Hosted in ChattyCog
 
-- copy the folder into `chattycog_gui/modules/`
+- copy the folder into `modules/`
 - rescan modules
 - open the module in a tab
 - confirm the native UI or webview loads

@@ -2,11 +2,11 @@
 
 This folder is a copy-and-start module skeleton.
 
-It is stored in `chattycog_gui/module_templates/` so it does **not** auto-load into ChattyCog.
+It is stored in `module_templates/` so it does **not** auto-load into ChattyCog.
 
 ## How to use it
 
-1. Copy this folder into `chattycog_gui/modules/`
+1. Copy this folder into `modules/`
 2. Rename the copied folder
 3. Update:
    - `manifest.json`

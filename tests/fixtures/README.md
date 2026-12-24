@@ -2,7 +2,7 @@
 
 `browser_interaction_form.html` is a local, no-network page for exercising the staged browser completion flow.
 
-Serve `tests/fixtures` from a local HTTP server, then open `browser_interaction_form.html` in ChattyCog's Browser tab. Inspecting it should expose three sections, required email/select fields, safe checkbox/radio/select controls, a direct-human file upload, and a direct-human submit button.
+Use **Fixture** in the Browser toolbar to serve and open the local page. It contains contact and eligibility sections, required email/select fields, safe checkbox/radio/select controls, a disabled control, and direct-human password, file upload and submit controls. It also includes local download and external-protocol links, a delayed-acknowledgement control, a protected-value echo, and a control that changes the inspected surface for stale-proposal checks.
 
 The form's submit handler deliberately prevents network submission and records only a local confirmation message.
 

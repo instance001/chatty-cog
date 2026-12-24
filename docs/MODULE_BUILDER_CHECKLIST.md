@@ -5,7 +5,7 @@ Use this as a quick preflight when turning any standalone tool into a ChattyCog-
 ## 1) Pick a starter
 
 - Read `docs/MODULE_TEMPLATE_CHOOSER.md`
-- Copy one starter into `chattycog_gui/modules/`
+- Copy one starter into `modules/`
   - `template_module/` for webview
   - `template_native_rust_module/` for native Rust
   - `template_python_module/` for native Python

@@ -4,9 +4,9 @@ These are tiny copy-paste helpers for builders who want ChattyCog compatibility 
 
 If you want a full working starter instead of loose snippets, copy:
 
-- `chattycog_gui/module_templates/template_module/`
-- `chattycog_gui/module_templates/template_native_rust_module/`
-- `chattycog_gui/module_templates/template_python_module/`
+- `module_templates/template_module/`
+- `module_templates/template_native_rust_module/`
+- `module_templates/template_python_module/`
 
 If you are unsure which starter fits:
 

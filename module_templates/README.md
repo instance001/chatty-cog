@@ -2,7 +2,7 @@
 
 This folder holds starter modules that are safe to copy from.
 
-It is outside `chattycog_gui/modules/`, so chatty-cog will not auto-discover these templates as live modules.
+It is outside `modules/`, so chatty-cog will not auto-discover these templates as live modules.
 
 These starters are for chatty-cog specifically.
 
@@ -28,7 +28,7 @@ Need help choosing?
 ## Typical workflow
 
 1. Copy the starter you want
-2. Paste it into `chattycog_gui/modules/`
+2. Paste it into `modules/`
 3. Rename the copied folder
 4. Update the copied module's `manifest.json`, `visual_load.json`, `network_capabilities.json`, `HANDSHAKE.md`, and its main UI file (`web/app.js` or `src/main.rs`)
 5. In chatty-cog, use **Modules -> Rescan modules**

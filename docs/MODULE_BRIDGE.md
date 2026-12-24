@@ -333,9 +333,6 @@ When a module tab is left or closed:
 
 ## Shipped examples
 
-- `chattycog_gui/modules/demo_work_schedule/web/app.js` - room-aware + multiplayer + host-authoritative session example
-- `chattycog_gui/modules/demo_meal_planner/web/app.js`
-- `chattycog_gui/modules/demo_errand_coach/web/app.js`
-- `chattycog_gui/modules/new_janet_school/web/app.js`
-- `chattycog_gui/modules/llm_tweaker/src/main.rs`
-- `chattycog_gui/modules/chattyfactory-module/chattyfactory_gui/src/main.rs`
+- `modules/demo_work_schedule/web/app.js` - room-aware + multiplayer + host-authoritative session example
+- `modules/demo_meal_planner/web/app.js`
+- `modules/demo_errand_coach/web/app.js`

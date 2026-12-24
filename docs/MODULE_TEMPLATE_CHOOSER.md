@@ -39,7 +39,7 @@ Pick the first one that matches how you want to build:
 ### 1) `template_module/` - webview starter
 
 Path:
-- `chattycog_gui/module_templates/template_module/`
+- `module_templates/template_module/`
 
 Pick this if:
 - you like HTML/CSS/JavaScript
@@ -63,7 +63,7 @@ Tradeoffs:
 ### 2) `template_native_rust_module/` - native Rust desktop starter
 
 Path:
-- `chattycog_gui/module_templates/template_native_rust_module/`
+- `module_templates/template_native_rust_module/`
 
 Pick this if:
 - you want a fully native Rust app window
@@ -87,7 +87,7 @@ Tradeoffs:
 ### 3) `template_python_module/` - native Python desktop starter
 
 Path:
-- `chattycog_gui/module_templates/template_python_module/`
+- `module_templates/template_python_module/`
 
 Pick this if:
 - you prefer Python over Rust

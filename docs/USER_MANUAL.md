@@ -2,6 +2,10 @@
 
 This guide assumes you are starting from scratch and have never used Rust, GGUF models, or llama.cpp before.
 
+## Browser workspace
+
+The permanent **Browser** tab has its own page tabs, address bar, bookmarks, and a resizable AI panel showing the main conversation, Hot Memory, and Luke Warm. The Chat tab can also show the same live browser page. Use **Map this site** to opt into a bounded same-origin navigation inventory; **Find on site…** uses a saved map to suggest and open a likely page. **View page** captures text locally, and **Interact…** starts read-only inspection for an editable form-completion proposal. See [Browser workspace](BROWSER.md) for the controls, map limits, downloads, and privacy boundaries.
+
 ## Browser private-input boundary
 
 The Browser completion sheet can send selected private text fields and reviewed
@@ -93,6 +97,10 @@ ChattyCog creates its working folders on first run. In a source checkout, these 
   - `cold_log.jsonl`: audit history / long-term event log (grows over time)
   - `lukewarm.txt`: rolling summary
   - `departments.md` / `departments.json`: compatibility filenames for latest per-module debriefs ("what happened in this module")
+- `browser/`
+  - Browser workspace, saved maps, tab bridge and profile data.
+- `downloads/`
+  - Portable browser download destination when selected in the save flow.
 - `modules/`
   - Drop-in modules (each needs a `manifest.json`).
 - `module_templates/`
@@ -114,7 +122,7 @@ cargo run --bin chattycog_gui
 ### Chat tab
 
 1) Select a model
-- Use the Chat header `Model` dropdown, `Open GGUF...`, or `Refresh models`.
+- Use the Chat header `Model` dropdown, `Open GGUF...`, or `Refresh`.
 - The dropdown can now include both:
   - local GGUF models
   - BYO cloud models you added in the `Models` tab
@@ -125,7 +133,7 @@ cargo run --bin chattycog_gui
 - The top of the chat shows a "Runtime:" status line.
 - ChattyCog may show a GPU/Vulkan path even when a small number of tensors still stay on CPU. That is still a real GPU-assisted run, not a full CPU fallback.
 - If you selected a cloud model, the runtime line will say so explicitly.
-- The Chat header also shows the live `Chat max tokens` value for the next orchestrator reply.
+- The Chat header also shows the live `Reply cap` value for the next orchestrator reply.
 
 3) Type a message
 - Use the input box at the bottom and press Enter or click Send.
@@ -138,7 +146,8 @@ cargo run --bin chattycog_gui
 4) Adjust generation
 - Open the `Models` tab and use `Orchestrator (Chat)`:
   - Presets: Precise / Balanced / Creative
-  - Sliders: temperature, top_p, top_k, max_tokens
+  - Sliders: temperature, top_p, top_k, reply output cap, and practical context budget
+  - Context controls local orchestrator and module text allocation; safe fallback can use less. The reply cap must leave room for the prompt. See [Inference budgets and document review](INFERENCE_BUDGETS.md).
 - The same Models tab also lets you choose which model the orchestrator should use.
 - These orchestrator sliders now apply to live chat immediately, so the next reply uses the new values without a separate hidden apply step.
 - `Save` writes the current defaults into `config/preferences.json`.
@@ -405,12 +414,16 @@ Why this is useful:
 - the module bridge gives the next step something better than "start from nothing"
 - ChattyCog becomes the connective tissue between specialized tools, not just another chat window
 
+### Long-document review
+
+For a Sandbox `.md` or `.txt` file, select the file and choose **Start / resume long review**. The host prepares a prompt in the composer; send it, then review requested range reads and checkpoint notes. The saved review list shows committed progress and **Resume**. A retrieved range does not advance the committed offset until its note and workflow artifact are persisted. Context pressure is surfaced, and a trimmed range must be retried from the last committed position. PDF and DOCX extraction are not currently supported. See [Inference budgets and document review](INFERENCE_BUDGETS.md).
+
 ### Models tab
 
 The Models tab stores and applies defaults across ChattyCog and modules.
 
 - Preferences file: `config/preferences.json`
-- Orchestrator defaults: temperature/top_p/top_k/max_tokens
+- Orchestrator defaults: temperature/top_p/top_k, reply output cap, and practical context budget
 - Bookkeeper defaults: temperature/top_p/top_k/max_tokens
 - Access/tools:
   - Toggle "Allow sandbox tool requests (user-approved)"
@@ -610,7 +623,7 @@ Safety note:
 ### Chat replies still stop too early
 
 Checklist:
-- Look at the Chat header and confirm `Chat max tokens` is not still low.
+- Look at the Chat header and confirm `Reply cap` is not still low.
 - Open `Models -> Orchestrator (Chat)` and confirm `max_tokens` is where you expect it.
 - Save preferences if you want the higher value to persist into the next launch.
 - If the reply is extremely repetitive, interrupt it and retry after simplifying the active behaviour profile or prompt.

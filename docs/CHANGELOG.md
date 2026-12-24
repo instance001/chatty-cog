@@ -6,6 +6,10 @@ This project is pre-release and changes may be breaking.
 
 ## Unreleased
 
+- Permanent Browser workspace with shared chat and browser docks, multiple page tabs, opt-in bounded same-origin maps, a map-based page finder, read-only capture, staged interaction review and protected-input handling.
+- Saved maps grouped by site with collection removal; explicit download and external-protocol handling with originating-tab feedback.
+- Shared local context and reply budget controls, exact local rendered-prompt reporting, context-aware finder passes and checkpointed Sandbox text review with guarded retry on context exhaustion.
+
 - Module protocol and release hardening:
   - optional versioned `operation_capabilities.json` discovery alongside the established handshake, with legacy modules kept compatible
   - explicit review proposal, immutable approval, and module-owned staging lifecycle; staging is not execution
@@ -16,7 +20,7 @@ This project is pre-release and changes may be breaking.
 - Chat UI refresh:
   - three-column chat layout (`Hot Memory` / transcript / `Luke Warm`)
   - anchored side panels plus transcript-width clamping so long messages and thinking traces wrap inward instead of slowly widening the chat workspace
-  - unified chat-header model selector for local GGUF and BYO cloud entries, plus quick-open, refresh, active voice preview, and live `Chat max tokens` readout
+  - unified chat-header model selector for local GGUF and BYO cloud entries, plus quick-open, refresh, active voice preview, and live `Reply cap` readout
   - multiline composer with explicit `Please wait` guard while a reply is still generating
   - inline `Interrupt` control in the composer
 - Chat reasoning polish:

@@ -2,11 +2,11 @@
 
 This is a copy-and-start native-window module starter.
 
-It lives in `chattycog_gui/module_templates/`, so it will **not** auto-appear in ChattyCog until you copy it into `chattycog_gui/modules/`.
+It lives in `module_templates/`, so it will **not** auto-appear in ChattyCog until you copy it into `modules/`.
 
 ## How to use it
 
-1. Copy this folder into `chattycog_gui/modules/`
+1. Copy this folder into `modules/`
 2. Rename the copied folder
 3. Update:
    - `manifest.json`

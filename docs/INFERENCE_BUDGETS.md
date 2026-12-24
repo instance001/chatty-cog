@@ -1,0 +1,17 @@
+# Inference budgets and document review
+
+An inference call is an execution attempt; a longer task may require several calls. ChattyCog keeps the operational context budget and the reply output cap separate in **Models → Orchestrator (Chat)**. Set context to what the machine can sustain, not necessarily the model's advertised maximum. Larger contexts can use more RAM or VRAM. The selected reply cap must be smaller than the context so a prompt can fit.
+
+Local orchestrator and module text inference request the configured practical context. The local runtime reports the actual rendered prompt token count, accepted prompt count, configured reply reserve and actual context when available. Safe fallback uses at most 2,048 tokens and never increases a smaller requested context. Local multimodal CLI turns receive the requested context size, but do not currently provide the same exact prompt-budget report. Cloud providers have their own limits and tokenization; the local exact-token report is not a guarantee about a provider's handling.
+
+The Bookkeeper is a separate lane with its own local 4,096-token context and output settings. Structured semantic and atlas drafts reject a locally trimmed prompt rather than silently treating it as complete. Context and reply settings are applied independently; the UI warns about combinations with no input space.
+
+## Long-document review
+
+The shared host-managed reader currently works with Sandbox `.md` and `.txt` files, including page source saved from Browser. PDF and DOCX extraction adapters are not included. In Sandbox, select a supported file and use **Start / resume long review**; this prepares a prompt in the shared composer rather than sending it automatically. Send the prompt, then review and approve or reject requested Sandbox actions as they appear. The Sandbox review list exposes status, committed byte offset, planned chunk size, pending range, workflow and attempt information; use **Resume** to continue a saved session.
+
+The host tracks a retrieved range separately from reviewed progress. A retrieved range becomes pending; the committed offset advances only after its checkpoint note is approved and persisted and the corresponding workflow artifact is committed. Checkpoints identify the range and attempts are distinct from logical steps, allowing a retry without counting the same work twice. The workflow records downstream staleness when an upstream artifact is superseded.
+
+The initial chunk calculation uses the configured context, reply reserve and a host-overhead estimate; its character count is an estimate, not a tokenizer count. Local inference reports the actual assembled prompt including its chat template and special tokens. If the source prompt was trimmed to fit, a checkpoint append is blocked rather than advancing the reviewed offset. Resume can fail the uncommitted attempt and retry from the last committed position after settings are adjusted. If the fixed overhead and reply reserve leave too little space for a useful range, the reader surfaces context pressure instead of inventing a chunk. Existing accumulated notes can still exhaust the context; sophisticated automatic note compaction is not currently guaranteed.
+
+A completed review and its notes are an aid to discussion, not a guarantee of perfect extraction or interpretation. Check the source and the review status, especially after interruptions, model errors or edits to the source file.

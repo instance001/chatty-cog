@@ -48,7 +48,7 @@ or
 
 ## Install or update notes
 
-- Drop the updated module folder into `chattycog_gui/modules/`
+- Drop the updated module folder into `modules/`
 - In ChattyCog, use **Modules -> Rescan modules**
 - If this release needs a rebuild or new dependency, say it here
 

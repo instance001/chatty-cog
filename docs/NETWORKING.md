@@ -251,7 +251,7 @@ That remains true because:
 - ChattyCog uses its own local protocol identifier
 - discovery currently uses local port `45831`
 - peer connections use a dynamically chosen local TCP port
-- received networking inboxes live under `chattycog_gui/network_inbox/`
+- received networking inboxes live under `network_inbox/`
   - `workflow_bundles/`
   - `workflow_states/`
 

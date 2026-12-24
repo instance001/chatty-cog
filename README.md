@@ -42,7 +42,7 @@ This repo currently contains one Rust GUI app crate: `chattycog_gui`.
 
 ```mermaid
 flowchart TB
-    user["Operator<br/>local desktop user"] --> shell["ChattyCog GUI shell<br/>Chat, Models, Logs, Modules, Sandbox, Networking"]
+    user["Operator<br/>local desktop user"] --> shell["ChattyCog GUI shell<br/>Chat, Browser, Models, Logs, Modules, Sandbox, Networking"]
     shell --> orchestrator["Orchestrator chat<br/>main working assistant"]
     shell --> modelPicker["Unified model selector<br/>local GGUF + BYO cloud entries"]
 
@@ -59,6 +59,10 @@ flowchart TB
     hot --> orchestrator
     luke --> orchestrator
     departments --> orchestrator
+
+    shell --> browser["Browser workspace<br/>tabbed pages + opt-in site maps"]
+    browser --> orchestrator
+    browser --> sandbox
 
     shell --> sandbox["Chatty_Sandbox<br/>approved local file work"]
     sandbox --> scratchpad["Scratchpad + task ledger<br/>durable working notes"]
@@ -77,7 +81,7 @@ flowchart TB
     classDef memoryLayer fill:#f3f0ea,stroke:#777,color:#333;
 
     class user,shell,orchestrator,modelPicker userLayer;
-    class localLane,cloudLane,sandbox,scratchpad,modules,hosted,bridge,peers,bundles hostLayer;
+    class localLane,cloudLane,browser,sandbox,scratchpad,modules,hosted,bridge,peers,bundles hostLayer;
     class bookkeeper,hot,luke,cold,departments memoryLayer;
 ```
 
@@ -93,6 +97,7 @@ ChattyCog creates its working folders on first run. In a source checkout, the ac
 - `models/` - put your `.gguf` files here
 - `runtime/windows/` - put `llama.dll` + `ggml-*.dll` backends here (Vulkan + CPU)
 - `modules/` - drop-in modules (each module needs a `manifest.json`)
+- `browser/` - browser workspace and profile data; `downloads/` is the portable download destination
 - `Chatty_Sandbox/` - scratch folder the app can browse/edit (and the orchestrator can access via user-approved tool requests)
 - `memory/` - local audit history and summaries:
   - `cold_log.jsonl` (long-term, append-only event log)
@@ -113,14 +118,16 @@ cargo run --bin smoke_llama
 ## What you get
 
 - **Chat tab**: talk to a selected local or BYO cloud model.
+- **Browser tab**: browse with multiple page tabs, opt into bounded same-origin site maps, find a likely page using a saved map, capture page text, and review staged form completion. A resizable chat surface shares the main conversation and memory; the Chat tab can show the same live browser page. See [Browser workspace](docs/BROWSER.md).
+- **Inference budgets and long documents**: configure practical context and reply cap independently in Models. The shared reader reviews supported Sandbox text in checkpointed ranges. See [Inference budgets and document review](docs/INFERENCE_BUDGETS.md).
 - **Chat runtime visibility**:
   - runtime status shows whether ChattyCog is on a local GPU/Vulkan path, local CPU path, cloud path, or error path
-  - the chat header now includes a unified model selector, `Open GGUF...`, `Refresh models`, and a live `Chat max tokens` readout
+  - the chat header now includes a unified model selector, `Open GGUF...`, `Refresh`, and a live `Reply cap` readout
   - the chat composer enters a `Please wait` state while a reply is still generating, so rapid-fire extra turns do not get injected into the same inference run
   - assistant reasoning can be expanded/collapsed in-place from a dedicated disclosure row
   - inline `Interrupt` button lets you stop the current reply without leaving the composer
 - **Chat layout**:
-  - anchored three-column chat workspace with `Hot Memory` on the left, the main transcript in the center, and `Luke Warm` memory on the right
+  - responsive chat workspace with `Hot Memory`, the main transcript, and `Luke Warm`; memory panels move above the transcript when space is narrow
   - the transcript and assistant thinking views are clamped to the center panel width so long sessions should wrap inward instead of slowly widening the whole workspace
   - multiline composer (`Enter` sends, `Shift+Enter` adds a new line)
 - **Hot Memory / active context**: small, user-visible working set of recent/pinned items.
@@ -243,7 +250,7 @@ What it does is give them a shared working surface, a shared handoff language, a
 ## Troubleshooting
 
 - If chat replies still feel cut off too early:
-  - confirm the chat header `Chat max tokens` value is what you expect
+  - confirm the chat header `Reply cap` value is what you expect
   - the Models tab now updates live chat settings immediately, and the next Save will persist them to `config/preferences.json`
 - If the app can't load the runtime, check:
   - `runtime/windows/llama.dll` exists
@@ -255,6 +262,8 @@ What it does is give them a shared working surface, a shared handoff language, a
 ## Docs
 
 - User manual: `docs/USER_MANUAL.md`
+- Browser workspace and interaction boundaries: `docs/BROWSER.md`
+- Inference budgets and long-document review: `docs/INFERENCE_BUDGETS.md`
 - Networking guide: `docs/NETWORKING.md`
 - Architecture notes: `docs/ARCHITECTURE.md`
 - Chat UI smoke checklist: `docs/CHAT_UI_SMOKE_CHECKLIST.md`

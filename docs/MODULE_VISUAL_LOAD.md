@@ -3,12 +3,9 @@
 Use `visual_load.json` when a module already has its **own standalone UI** and you want ChattyCog to host that exact UI inside the module tab.
 
 Bundled repo examples:
-- `chattycog_gui/modules/demo_work_schedule/` - static-file `webview`
-- `chattycog_gui/modules/demo_meal_planner/` - static-file `webview`
-- `chattycog_gui/modules/demo_errand_coach/` - static-file `webview`
-- `chattycog_gui/modules/new_janet_school/` - hosted research dashboard `webview`
-- `chattycog_gui/modules/llm_tweaker/` - hosted `native_window`
-- `chattycog_gui/modules/chattyfactory-module/` - hosted `native_window`
+- `modules/demo_work_schedule/` - static-file `webview`
+- `modules/demo_meal_planner/` - static-file `webview`
+- `modules/demo_errand_coach/` - static-file `webview`
 
 This keeps the module self-contained while letting ChattyCog:
 - discover it automatically
@@ -31,7 +28,7 @@ That gives you the full loop:
 ## Folder layout
 
 ```text
-chattycog_gui/
+chatty-cog/
   modules/
     your_module/
       manifest.json
@@ -58,7 +55,7 @@ There are three visual paths in ChattyCog:
 
 ### 1) Docked native app
 
-This is what modules like `LLM Tweaker` and `ChattyFactory` use.
+A separately installed native module can use this path.
 
 What it means:
 - the module already has its own desktop window
@@ -70,7 +67,7 @@ Result:
 
 ### 2) Docked web dashboard
 
-This is what modules like `Errand Coach`, `Meal Planner`, `Work Schedule`, and `Janet School` use.
+The bundled `Errand Coach`, `Meal Planner`, and `Work Schedule` demos use this path.
 
 What it means:
 - the module's real UI is HTML/CSS/JS

@@ -120,7 +120,7 @@ Blocker examples:
 Pass if:
 
 - the shipped folder is clean
-- there is one obvious folder to drop into `chattycog_gui/modules/`
+- there is one obvious folder to drop into `modules/`
 - junk folders are excluded
 - no secrets, logs, or machine-specific files are bundled
 

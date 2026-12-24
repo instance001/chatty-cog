@@ -6,6 +6,12 @@ The main project README now lives at the repository root:
 
 Use this docs folder for user manuals, architecture notes, networking, modules, templates and smoke-check material.
 
+For day-to-day work:
+
+- [USER_MANUAL.md](USER_MANUAL.md) — installation and app operation.
+- [BROWSER.md](BROWSER.md) — browser tabs, maps, finder, captures, forms and privacy.
+- [INFERENCE_BUDGETS.md](INFERENCE_BUDGETS.md) — context, reply reserves and durable document review.
+
 Start here for module work:
 
 - [USER_MANUAL.md](USER_MANUAL.md) — operating ChattyCog, including reviewable module staging.

@@ -78,8 +78,16 @@ target\debug\chattycog_gui.exe
 
 - Switch to another top tab such as `Logs` or `Sandbox`.
 - Return to `Chat`.
-- Confirm the three-column layout restores correctly.
+- Confirm the appropriate wide or narrow chat layout restores correctly.
 - Confirm the composer and side panels still look stable after the tab switch.
+
+### 10. Browser and shared chat surfaces
+
+- In **Browser**, show the AI panel and confirm Hot Memory, Luke Warm, transcript and composer use the same conversation as Chat.
+- Drag the divider right to narrow the panel. Confirm both memory panels move side by side above the transcript and the divider stays where released.
+- Switch between Chat's **Show browser** dock and Browser. Confirm the selected live page and session continue without a reload.
+- Open **Find on site…**, type a request after focusing the chat composer, and confirm the text stays in the finder field. Check that the finder occupies layout space rather than being covered by the WebView.
+- With a local fixture and an available model, map the site, ask the finder for a mapped page, and confirm the resulting navigation and message remain visible. If the model or context is unavailable, confirm the error is visible and no page is opened.
 
 ## Pass / Fail Rule
 
@@ -90,6 +98,8 @@ Treat the smoke pass as failed if any of these happen:
 - the composer loses focus after a short pause and resumed typing
 - long content causes horizontal creep
 - Luke Warm stops refreshing unless the user manually interacts with the UI
+- the browser AI panel loses its chosen width or the finder cannot receive keyboard input
+- transferring the browser between surfaces reloads or replaces the live page
 - wrapped helper text clips or overlaps controls
 - sandbox approval UI makes the composer or side panels unusable
 
