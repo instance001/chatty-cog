@@ -115,6 +115,23 @@ Optional smoke test (loads runtime + runs a tiny generation):
 cargo run --bin smoke_llama
 ```
 
+## ChattyCog at a glance
+
+**ChattyCog is a desktop workspace where you can work with an AI assistant, browse the web, manage files, and use specialised tools—all in one place.** You can run supported models on your own computer or choose to connect a cloud model.
+
+With ChattyCog, you can:
+
+- **Talk things through** with an AI assistant that keeps useful working context close at hand.
+- **Browse alongside your assistant**, map a site, find likely pages, and review information without constantly switching windows.
+- **Get help with forms** by reviewing suggested entries and filling in private details yourself before anything is applied.
+- **Work through longer text documents** in manageable sections, with notes and progress saved along the way.
+- **Connect specialised modules** for different kinds of work while keeping each tool in its own workspace.
+- **Choose your setup:** keep work local, bring your own cloud models, or connect with nearby ChattyCog instances.
+
+Together, these features give you a place to explore, plan, create, and carry work forward with your AI alongside you.
+
+**Your brain. Your lane. Your AI venue.**
+
 ## What you get
 
 - **Chat tab**: talk to a selected local or BYO cloud model.
